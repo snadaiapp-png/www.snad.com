@@ -1,4 +1,4 @@
-// SANAD Assistant — rule-based NLU over live tenant data.
+// SNAD Assistant — rule-based NLU over live tenant data.
 // Matches Arabic/English intents and answers from real queries (no external AI service).
 
 import { prisma } from '@/lib/db';

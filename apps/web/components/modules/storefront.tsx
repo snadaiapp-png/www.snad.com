@@ -9,6 +9,7 @@ import { money, num } from '@/lib/format';
 import { Badge, EmptyState, ErrorState, TableSkeleton } from '@/components/ui/primitives';
 import { toast, ToastHost } from '@/components/ui/flash';
 import LocaleSwitcherClient from '@/components/ui/locale-switcher';
+import BrandLogo from '@/components/ui/brand-logo';
 
 type Catalog = {
   store: { nameAr: string; nameEn: string; currency: string; taxRate: number; slug: string };
@@ -79,10 +80,10 @@ export default function StorefrontClient({ d, locale, slug }: { d: Dict; locale:
       <header className="sticky top-0 z-30 border-b border-ink-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
           <Link href="/store" className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sanad-600 text-xl font-black text-white">س</span>
+            <BrandLogo height={40} priority />
             <span>
               <span className="block text-base font-black leading-none text-ink-900">{rtl ? data.store.nameAr : data.store.nameEn}</span>
-              <span className="block text-[10px] font-bold uppercase tracking-widest text-sanad-600">SANAD STORE</span>
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-sanad-600">SNAD STORE</span>
             </span>
           </Link>
           <div className="flex items-center gap-2">
@@ -142,6 +143,7 @@ export default function StorefrontClient({ d, locale, slug }: { d: Dict; locale:
         <div className="mx-auto max-w-6xl px-4 text-center">
           <p className="tiny-note">{d.common.paymentsOff}</p>
           <p className="tiny-note mt-1">{d.landing.footerDemo}</p>
+          <a href={`mailto:${d.common.supportEmail}`} className="mt-2 inline-block text-xs font-bold text-sanad-600" dir="ltr">{d.common.supportEmail}</a>
         </div>
       </footer>
     </div>

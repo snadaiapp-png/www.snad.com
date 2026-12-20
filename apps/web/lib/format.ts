@@ -1,4 +1,4 @@
-// SANAD — Deterministic formatting helpers.
+// SNAD — Deterministic formatting helpers.
 // Deliberately NOT using Intl on render paths: Node ICU and browser ICU can differ
 // subtly (digit system, bidi marks, NBSP), causing React hydration mismatch (#419).
 

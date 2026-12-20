@@ -1,4 +1,4 @@
-// SANAD AI — Lead interest scoring. Deterministic, explainable rules over real data.
+// SNAD AI — Lead interest scoring. Deterministic, explainable rules over real data.
 // score = completeness(0..40) + source weight(0..25) + recency(0..25) + qualification bonus(0..10)
 
 export type ScorableLead = {

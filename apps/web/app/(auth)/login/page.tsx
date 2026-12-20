@@ -6,14 +6,15 @@ import Link from 'next/link';
 import { useDict } from '@/components/providers/locale-context';
 import { apiFetch, errCode } from '@/lib/client/api';
 import LocaleSwitcherClient from '@/components/ui/locale-switcher';
+import BrandLogo from '@/components/ui/brand-logo';
 import { ToastHost } from '@/components/ui/flash';
 
 const DEMO_ACCOUNTS = [
-  ['owner@sanad.dev', 'Owner#1234'],
-  ['manager@sanad.dev', 'Manager#1234'],
-  ['sales@sanad.dev', 'Sales#1234'],
-  ['support@sanad.dev', 'Support#1234'],
-  ['admin@sanad.dev', 'Admin#1234'],
+  ['owner@snad.dev', 'Owner#1234'],
+  ['manager@snad.dev', 'Manager#1234'],
+  ['sales@snad.dev', 'Sales#1234'],
+  ['support@snad.dev', 'Support#1234'],
+  ['admin@snad.dev', 'Admin#1234'],
 ];
 
 function LoginInner() {
@@ -54,7 +55,7 @@ function LoginInner() {
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sanad-600 text-xl font-black text-white">س</span>
+            <BrandLogo height={40} priority />
             <span className="text-lg font-black text-white">{d.common.appName}</span>
           </Link>
           <LocaleSwitcherClient locale={locale as 'ar' | 'en'} className="chip" />

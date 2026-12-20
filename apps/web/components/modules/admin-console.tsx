@@ -8,6 +8,7 @@ import { num, dateTimeStr } from '@/lib/format';
 import { Badge, KpiCard, TableSkeleton, ErrorState, EmptyState } from '@/components/ui/primitives';
 import { toast, ToastHost } from '@/components/ui/flash';
 import LocaleSwitcherClient from '@/components/ui/locale-switcher';
+import BrandLogo from '@/components/ui/brand-logo';
 
 type AdminData = {
   stats: { tenants: number; users: number; orders: number; tickets: number; invoices: number };
@@ -15,10 +16,16 @@ type AdminData = {
   governance: { deploymentGate: string; production: string; payments: string };
 };
 
+type InboxMessage = {
+  id: string; name: string; email: string; phone: string | null; subject: string; body: string;
+  status: string; delivery: string; deliveryError: string | null; createdAt: string;
+};
+
 export default function AdminClient({ d, locale, adminName }: { d: Dict; locale: string; adminName: string }) {
   const rtl = locale === 'ar';
   const router = useRouter();
   const [data, setData] = useState<AdminData | null>(null);
+  const [inbox, setInbox] = useState<{ messages: InboxMessage[]; supportEmail: string; smtpConfigured: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -32,7 +39,28 @@ export default function AdminClient({ d, locale, adminName }: { d: Dict; locale:
     }
   }, [d]);
 
-  useEffect(() => { load(); }, [load]);
+  const loadInbox = useCallback(async () => {
+    try {
+      setInbox(await apiFetch<{ messages: InboxMessage[]; supportEmail: string; smtpConfigured: boolean }>('/api/v1/admin/messages'));
+    } catch {
+      setInbox(null); // inbox is supplementary — tenants panel stays usable
+    }
+  }, []);
+
+  useEffect(() => { load(); loadInbox(); }, [load, loadInbox]);
+
+  async function markRead(m: InboxMessage) {
+    setBusy(true);
+    try {
+      await apiFetch(`/api/v1/admin/messages/${m.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'READ' }) });
+      toast(d.common.saved);
+      await loadInbox();
+    } catch {
+      toast(d.common.savedFailed, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function toggleTenant(t: { id: string; name: string }, action: 'suspend' | 'activate') {
     if (action === 'suspend' && !window.confirm(d.admin.suspendWarn)) return;
@@ -65,7 +93,7 @@ export default function AdminClient({ d, locale, adminName }: { d: Dict; locale:
       <header className="border-b border-white/10">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sanad-600 text-lg font-black">س</span>
+            <BrandLogo height={36} priority />
             <div>
               <p className="text-sm font-black">{d.admin.title}</p>
               <p className="text-[10px] font-bold uppercase tracking-widest text-white/50">{adminName}</p>
@@ -140,6 +168,66 @@ export default function AdminClient({ d, locale, adminName }: { d: Dict; locale:
                             ) : (
                               <button className="btn-primary btn-sm" disabled={busy} onClick={() => toggleTenant(t, 'activate')}>{d.admin.activateTenant}</button>
                             )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Website message inbox — snad.ai.app@gmail.com */}
+            <section className="card" aria-label={d.admin.messages}>
+              <div className="border-b border-ink-100 px-5 py-4">
+                <h2 className="font-extrabold text-ink-900">{d.admin.messages}</h2>
+                {inbox ? (
+                  <p className="mt-1 text-xs font-bold text-ink-700/60" dir="ltr">{inbox.supportEmail}{inbox.smtpConfigured ? '' : ' — SMTP PENDING'}</p>
+                ) : null}
+                <p className="mt-1 text-xs text-ink-700/60">{d.admin.messagesSub}</p>
+              </div>
+              {!inbox || inbox.messages.length === 0 ? (
+                <EmptyState title={d.admin.noMessages} />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="tbl">
+                    <thead>
+                      <tr>
+                        <th>{d.admin.msgFrom}</th>
+                        <th>{d.admin.msgContact}</th>
+                        <th>{d.landing.contactSubject}</th>
+                        <th>{d.landing.contactMessage}</th>
+                        <th>{d.admin.msgDelivery}</th>
+                        <th>{d.common.status}</th>
+                        <th className="text-end">{d.common.date}</th>
+                        <th className="text-end">{d.common.actions}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {inbox.messages.map((m) => (
+                        <tr key={m.id}>
+                          <td className="font-bold">{m.name}</td>
+                          <td className="text-xs" dir="ltr">
+                            <a href={`mailto:${m.email}`} className="link">{m.email}</a>
+                            {m.phone ? <span className="block text-ink-700/50">{m.phone}</span> : null}
+                          </td>
+                          <td>{m.subject}</td>
+                          <td className="max-w-[16rem]"><span className="line-clamp-2 text-xs text-ink-700/80" title={m.body}>{m.body}</span></td>
+                          <td>
+                            <Badge tone={m.delivery === 'SENT' ? 'green' : m.delivery === 'FAILED' ? 'red' : 'amber'}>
+                              {m.delivery === 'SENT' ? d.admin.deliverySENT : m.delivery === 'FAILED' ? d.admin.deliveryFAILED : d.admin.deliveryPENDING}
+                            </Badge>
+                          </td>
+                          <td>
+                            <Badge tone={m.status === 'NEW' ? 'gold' : 'green'}>
+                              {m.status === 'NEW' ? d.admin.msgNew : d.admin.msgRead}
+                            </Badge>
+                          </td>
+                          <td className="text-end text-xs text-ink-700/60">{dateTimeStr(m.createdAt, locale)}</td>
+                          <td className="text-end">
+                            {m.status === 'NEW' ? (
+                              <button className="btn-ghost btn-sm" disabled={busy} onClick={() => markRead(m)}>{d.admin.markRead}</button>
+                            ) : null}
                           </td>
                         </tr>
                       ))}

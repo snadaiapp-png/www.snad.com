@@ -13,7 +13,7 @@ import LocaleSwitcherClient from '@/components/ui/locale-switcher';
 type CartItem = { id: string; qty: number; product: { id: string; sku: string; nameAr: string; nameEn: string; price: number; stock: number } };
 type Cart = { items: CartItem[]; subtotal: number; tax: number; total: number; currency: string };
 
-const SLUG = 'sanad-demo';
+const SLUG = 'snad-demo';
 
 export default function CartPage() {
   const { d, locale } = useDict();

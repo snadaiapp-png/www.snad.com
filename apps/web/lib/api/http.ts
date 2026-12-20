@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ZodSchema } from 'zod';
+import { ZodType, ZodTypeDef } from 'zod';
 import { AuthError } from '@/lib/auth/session';
 
 export function ok(data: unknown, init?: number) {
@@ -10,7 +10,7 @@ export function fail(status: number, code: string, details?: unknown) {
   return NextResponse.json({ ok: false, error: { code, details: details ?? null } }, { status });
 }
 
-export async function parseBody<T>(req: Request, schema: ZodSchema<T>): Promise<{ data: T } | { response: NextResponse }> {
+export async function parseBody<T>(req: Request, schema: ZodType<T, ZodTypeDef, unknown>): Promise<{ data: T } | { response: NextResponse }> {
   let raw: unknown;
   try {
     raw = await req.json();

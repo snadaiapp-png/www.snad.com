@@ -1,4 +1,4 @@
-// SANAD E2E — critical paths, run against the local dev/prod server on :3000.
+// SNAD E2E — critical paths, run against the local dev/prod server on :3000.
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -23,7 +23,7 @@ export default defineConfig({
       use: { ...devices['iPhone 13'], browserName: 'chromium' }, // chromium device emulation (webkit binary not installed in this env)
     },
   ],
-  webServer: process.env.SANAD_E2E_EXTERNAL
+  webServer: process.env.SNAD_E2E_EXTERNAL
     ? undefined
     : {
         command: 'npm run start',

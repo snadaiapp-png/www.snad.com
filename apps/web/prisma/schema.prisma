@@ -1,4 +1,4 @@
-// SANAD Intelligent Commerce Platform — Data Model v2.0
+// SNAD Intelligent Commerce Platform — Data Model v2.0
 // Development database: local SQLite (dev/test only — never production).
 
 generator client {
@@ -22,8 +22,8 @@ model Tenant {
   taxRate   Float    @default(0.15)
   locale    String   @default("ar")
   storefrontEnabled Boolean @default(true)
-  storeNameAr String @default("متجر SANAD")
-  storeNameEn String @default("SANAD Store")
+  storeNameAr String @default("متجر SNAD")
+  storeNameEn String @default("SNAD Store")
   createdAt DateTime @default(now())
   users          User[]
   customers      Customer[]
@@ -350,4 +350,27 @@ model IntegrationEvent {
   tenant     Tenant     @relation(fields: [tenantId], references: [id])
   integration Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
   @@index([tenantId])
+}
+
+// ---------- Public website inbox ----------
+
+// Messages from the public contact form (landing page). Platform-level:
+// they belong to the site operator, not to any tenant. Every message is
+// stored here (durable inbox) and delivered to SUPPORT_EMAIL via SMTP when
+// configured; otherwise it stays PENDING — never a fake success.
+model Message {
+  id            String   @id @default(cuid())
+  name          String
+  email         String
+  phone         String?
+  subject       String
+  body          String
+  locale        String   @default("ar")
+  status        String   @default("NEW") // NEW | READ
+  delivery      String   @default("PENDING") // SENT | PENDING | FAILED
+  deliveryError String?
+  ip            String?
+  createdAt     DateTime @default(now())
+  @@index([createdAt])
+  @@index([status])
 }

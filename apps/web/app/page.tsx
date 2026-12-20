@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { getDict } from '@/lib/locale-server';
 import LocaleSwitcherClient from '@/components/ui/locale-switcher';
+import BrandLogo from '@/components/ui/brand-logo';
+import ContactForm from '@/components/modules/contact-form';
 
 const MODULES = [
   { icon: 'M12 21c-4 0-7-3-7-7 0-6 3-9 7-9s7 3 7 9c0 4-3 7-7 7z', k: 'tickets' },
@@ -27,10 +29,10 @@ export default async function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-ink-100 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sanad-600 text-xl font-black text-white">س</span>
+            <BrandLogo height={40} priority />
             <span>
               <span className="block text-lg font-black leading-none text-ink-900">{d.common.appName}</span>
-              <span className="block text-[10px] font-bold uppercase tracking-widest text-sanad-600">SANAD</span>
+              <span className="block text-[10px] font-bold uppercase tracking-widest text-sanad-600">SNAD</span>
             </span>
           </div>
           <nav className="hidden items-center gap-6 text-sm font-bold text-ink-700 md:flex" aria-label="Main">
@@ -75,7 +77,7 @@ export default async function LandingPage() {
           <div className="rounded-2xl border border-white/15 bg-white/5 p-4 shadow-2xl" aria-hidden>
             <div className="rounded-xl bg-white p-4 text-ink-800">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-black text-ink-900">{d.dashboard.title} — SANAD</p>
+                <p className="text-xs font-black text-ink-900">{d.dashboard.title} — SNAD</p>
                 <span className="badge-green">LIVE</span>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -145,7 +147,7 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      {/* Why SANAD */}
+      {/* Why SNAD */}
       <section className="mx-auto max-w-6xl px-4 py-16">
         <h2 className="text-center text-3xl font-black text-ink-900">{d.landing.whyTitle}</h2>
         <p className="mx-auto mt-3 max-w-xl text-center text-sm text-ink-700/70">{d.landing.whySub}</p>
@@ -169,9 +171,9 @@ export default async function LandingPage() {
           <p className="mx-auto mt-3 max-w-xl text-center text-sm text-white/70">{d.landing.pricingSub}</p>
           <div className="mt-10 grid gap-5 md:grid-cols-3">
             {[
-              { name: d.landing.plan1, price: '350', features: [d.landing.planF1, d.landing.planF2], hot: false },
-              { name: d.landing.plan2, price: '790', features: [d.landing.planF3, d.landing.planF4], hot: true },
-              { name: d.landing.plan3, price: '1,490', features: [d.landing.planF5, d.landing.planF6], hot: false },
+              { name: d.landing.plan1, price: '799', features: [d.landing.planF1, d.landing.planF2], hot: false },
+              { name: d.landing.plan2, price: '1,150', features: [d.landing.planF3, d.landing.planF4], hot: true },
+              { name: d.landing.plan3, price: '2,050', features: [d.landing.planF5, d.landing.planF6], hot: false },
             ].map((p) => (
               <div key={p.name} className={`rounded-2xl border p-6 ${p.hot ? 'border-gold-500 bg-white/10 shadow-2xl' : 'border-white/15 bg-white/5'}`}>
                 {p.hot ? <span className="badge-gold mb-3">★ {rtl ? 'الأكثر اختيارًا' : 'Most popular'}</span> : null}
@@ -192,6 +194,28 @@ export default async function LandingPage() {
         </div>
       </section>
 
+      {/* Contact — every message lands in the platform inbox + support mailbox */}
+      <section id="contact" className="bg-white py-16">
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 md:grid-cols-5">
+          <div className="md:col-span-2">
+            <h2 className="text-3xl font-black text-ink-900">{d.landing.contactTitle}</h2>
+            <p className="mt-3 text-sm leading-relaxed text-ink-700/70">{d.landing.contactSub}</p>
+            <a
+              href={`mailto:${d.common.supportEmail}`}
+              className="mt-5 inline-flex items-center gap-2 rounded-xl border border-sanad-200 bg-sanad-50 px-4 py-3 text-sm font-black text-sanad-700 hover:bg-sanad-100"
+              dir="ltr"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden><path d="M4 6h16v12H4zM4 7l8 6 8-6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              {d.common.supportEmail}
+            </a>
+            <p className="tiny-note mt-3">{d.common.paymentsOff} · {d.common.govHold}</p>
+          </div>
+          <div className="md:col-span-3">
+            <ContactForm rtl={rtl} />
+          </div>
+        </div>
+      </section>
+
       {/* CTA */}
       <section className="mx-auto max-w-6xl px-4 py-16 text-center">
         <h2 className="text-3xl font-black text-ink-900">{d.landing.ctaTitle}</h2>
@@ -204,7 +228,9 @@ export default async function LandingPage() {
 
       <footer className="border-t border-ink-100 bg-white py-8">
         <div className="mx-auto max-w-6xl px-4 text-center">
-          <p className="text-sm font-black text-ink-900">{d.common.appName} — {d.common.appNameLatin}</p>
+          <div className="flex justify-center"><BrandLogo height={44} /></div>
+          <p className="mt-3 text-sm font-black text-ink-900">{d.common.appName} — {d.common.appNameLatin}</p>
+          <a href={`mailto:${d.common.supportEmail}`} className="mt-1 inline-block text-xs font-bold text-sanad-600" dir="ltr">{d.common.supportEmail}</a>
           <p className="tiny-note mt-2">© {new Date().getFullYear()} {d.landing.footerRights}</p>
           <p className="tiny-note mt-1">{d.landing.footerDemo}</p>
         </div>
