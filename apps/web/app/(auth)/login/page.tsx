@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useDict } from '@/components/providers/locale-context';
@@ -26,6 +26,13 @@ function LoginInner() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // SECURITY: the demo-credentials helper exists ONLY on localhost development.
+  // It must never render on any deployed host (hardening: demo creds out of the
+  // real deployment path).
+  const [showDemoHelper, setShowDemoHelper] = useState(false);
+  useEffect(() => {
+    setShowDemoHelper(/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(window.location.hostname));
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -80,6 +87,7 @@ function LoginInner() {
           <p className="mt-5 text-center text-sm text-ink-700/70">
             {d.auth.noAccount} <Link href="/register" className="link">{d.auth.goToRegister}</Link>
           </p>
+          {showDemoHelper ? (
           <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4">
             <p className="text-xs font-black uppercase tracking-wide text-amber-700">{d.auth.demoCreds}</p>
             <table className="mt-2 w-full text-xs text-ink-700">
@@ -96,6 +104,7 @@ function LoginInner() {
               </tbody>
             </table>
           </div>
+          ) : null}
         </div>
         <p className="tiny-note mt-4 text-center text-white/50">{d.landing.footerDemo}</p>
       </div>
