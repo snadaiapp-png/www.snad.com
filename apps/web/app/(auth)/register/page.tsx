@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useDict } from '@/components/providers/locale-context';
 import { apiFetch, errCode } from '@/lib/client/api';
 import LocaleSwitcherClient from '@/components/ui/locale-switcher';
+import BrandLogo from '@/components/ui/brand-logo';
 import { ToastHost, toast } from '@/components/ui/flash';
 
 export default function RegisterPage() {
@@ -62,7 +63,7 @@ export default function RegisterPage() {
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sanad-600 text-xl font-black text-white">س</span>
+            <BrandLogo height={40} priority />
             <span className="text-lg font-black text-white">{d.common.appName}</span>
           </Link>
           <LocaleSwitcherClient locale={locale as 'ar' | 'en'} className="chip" />

@@ -1,4 +1,4 @@
-// SANAD — Development seed. Dev/test data only. No production, no real payments.
+// SNAD — Development seed. Dev/test data only. No production, no real payments.
 import { PrismaClient } from '@prisma/client';
 import { scryptSync, randomBytes, randomUUID } from 'node:crypto';
 
@@ -11,7 +11,7 @@ const pick = (arr, i) => arr[i % arr.length];
 const daysAgo = (n) => new Date(Date.now() - n * 86400000);
 
 async function main() {
-  console.log('Seeding SANAD development database…');
+  console.log('Seeding SNAD development database…');
   await prisma.$transaction([
     prisma.integrationEvent.deleteMany(), prisma.integration.deleteMany(),
     prisma.ticketReply.deleteMany(), prisma.ticket.deleteMany(),
@@ -26,9 +26,9 @@ async function main() {
 
   const tenant = await prisma.tenant.create({
     data: {
-      name: 'SANAD Demo — الرياض', slug: 'sanad-demo', plan: 'SCALE', status: 'ACTIVE',
+      name: 'SNAD Demo — الرياض', slug: 'snad-demo', plan: 'SCALE', status: 'ACTIVE',
       currency: 'SAR', taxRate: 0.15, locale: 'ar',
-      storeNameAr: 'متجر سند التجريبي', storeNameEn: 'SANAD Demo Store',
+      storeNameAr: 'متجر سند التجريبي', storeNameEn: 'SNAD Demo Store',
     }
   });
   const tenantB = await prisma.tenant.create({
@@ -39,11 +39,11 @@ async function main() {
   });
 
   const users = await Promise.all([
-    prisma.user.create({ data: { tenantId: tenant.id, email: 'owner@sanad.dev', passwordHash: hash('Owner#1234'), name: 'خالد العتيبي', role: 'OWNER', phone: '0555000001' } }),
-    prisma.user.create({ data: { tenantId: tenant.id, email: 'manager@sanad.dev', passwordHash: hash('Manager#1234'), name: 'نورة القحطاني', role: 'MANAGER', phone: '0555000002' } }),
-    prisma.user.create({ data: { tenantId: tenant.id, email: 'sales@sanad.dev', passwordHash: hash('Sales#1234'), name: 'سعود الدوسري', role: 'SALES', phone: '0555000003' } }),
-    prisma.user.create({ data: { tenantId: tenant.id, email: 'support@sanad.dev', passwordHash: hash('Support#1234'), name: 'ريم الشمري', role: 'SUPPORT', phone: '0555000004' } }),
-    prisma.user.create({ data: { tenantId: null, email: 'admin@sanad.dev', passwordHash: hash('Admin#1234'), name: 'مدير المنصة', role: 'PLATFORM_ADMIN' } }),
+    prisma.user.create({ data: { tenantId: tenant.id, email: 'owner@snad.dev', passwordHash: hash('Owner#1234'), name: 'خالد العتيبي', role: 'OWNER', phone: '0555000001' } }),
+    prisma.user.create({ data: { tenantId: tenant.id, email: 'manager@snad.dev', passwordHash: hash('Manager#1234'), name: 'نورة القحطاني', role: 'MANAGER', phone: '0555000002' } }),
+    prisma.user.create({ data: { tenantId: tenant.id, email: 'sales@snad.dev', passwordHash: hash('Sales#1234'), name: 'سعود الدوسري', role: 'SALES', phone: '0555000003' } }),
+    prisma.user.create({ data: { tenantId: tenant.id, email: 'support@snad.dev', passwordHash: hash('Support#1234'), name: 'ريم الشمري', role: 'SUPPORT', phone: '0555000004' } }),
+    prisma.user.create({ data: { tenantId: null, email: 'admin@snad.dev', passwordHash: hash('Admin#1234'), name: 'مدير المنصة', role: 'PLATFORM_ADMIN' } }),
     prisma.user.create({ data: { tenantId: tenantB.id, email: 'owner@alofok.dev', passwordHash: hash('Owner#1234'), name: 'فهد الحربي', role: 'OWNER' } }),
   ]);
 
@@ -56,16 +56,16 @@ async function main() {
   const catB = await prisma.category.create({ data: { tenantId: tenantB.id, nameAr: 'أجهزة منزلية', nameEn: 'Home Devices' } });
 
   const productDefs = [
-    ['SANAD-POS-PRO', 'جهاز نقطة بيع SANAD Pro', 'SANAD POS Pro Terminal', 'جهاز نقاط بيع بشاشة لمسية 15 بوصة مع طابعة فواتير مدمجة', '15-inch touch POS terminal with built-in receipt printer', 3450, 2200, 42, 0],
-    ['SANAD-POS-LITE', 'جهاز نقطة بيع SANAD Lite', 'SANAD POS Lite Terminal', 'نقطة بيع محمولة للمنافذ الصغيرة', 'Portable POS for small outlets', 1890, 1250, 60, 0],
-    ['SANAD-AI-EDGE', 'وحدة الذكاء الاصطناعي SANAD Edge', 'SANAD AI Edge Module', 'وحدة تحليلات فورية تتنبأ بالطلب وتقترح العروض', 'Realtime analytics module: demand forecast & offers', 5900, 3900, 12, 3],
-    ['SANAD-CLOUD-M', 'اشتراك سحابي — خطة شهرية', 'Cloud Subscription — Monthly', 'استضافة سحابية مع نسخ احتياطي يومي ودعم 24/7', 'Cloud hosting, daily backups, 24/7 support', 350, 90, 999, 1],
-    ['SANAD-CLOUD-Y', 'اشتراك سحابي — خطة سنوية', 'Cloud Subscription — Yearly', 'خطة سنوية بخصم 20% وتدريب الفريق', 'Yearly plan, 20% off, team onboarding', 3360, 900, 999, 1],
-    ['SANAD-KDS', 'شاشة مطبخ KDS', 'Kitchen Display Screen', 'شاشة عرض أوامر المطبخ متزامنة مع نقاط البيع', 'Kitchen order display synced with POS', 2300, 1500, 18, 0],
-    ['SANAD-SCANNER', 'قارئ باركود لاسلكي', 'Wireless Barcode Scanner', 'قارئ باركود 2D لاسلكي بنطاق 20 مترًا', 'Wireless 2D scanner, 20m range', 690, 420, 85, 2],
-    ['SANAD-DRAWER', 'درج نقدية معدني', 'Metal Cash Drawer', 'درج نقدية 5 خانات بقفل إلكتروني', '5-slot cash drawer, electronic lock', 540, 330, 30, 2],
-    ['SANAD-ROLL-50', 'لفات فواتير حرارية (50)', 'Thermal Rolls (50 pack)', 'لفات حرارية 80مم معبأة بعشرة لفات', '80mm thermal rolls, pack of 10', 95, 55, 400, 2],
-    ['SANAD-WA-LINK', 'ربط واتساب للأعمال', 'WhatsApp Business Link', 'ربط الطلبات والتذاكر مع واتساب للأعمال', 'Link orders & tickets with WhatsApp Business', 480, 120, 999, 1],
+    ['SNAD-POS-PRO', 'جهاز نقطة بيع SNAD Pro', 'SNAD POS Pro Terminal', 'جهاز نقاط بيع بشاشة لمسية 15 بوصة مع طابعة فواتير مدمجة', '15-inch touch POS terminal with built-in receipt printer', 3450, 2200, 42, 0],
+    ['SNAD-POS-LITE', 'جهاز نقطة بيع SNAD Lite', 'SNAD POS Lite Terminal', 'نقطة بيع محمولة للمنافذ الصغيرة', 'Portable POS for small outlets', 1890, 1250, 60, 0],
+    ['SNAD-AI-EDGE', 'وحدة الذكاء الاصطناعي SNAD Edge', 'SNAD AI Edge Module', 'وحدة تحليلات فورية تتنبأ بالطلب وتقترح العروض', 'Realtime analytics module: demand forecast & offers', 5900, 3900, 12, 3],
+    ['SNAD-CLOUD-M', 'اشتراك سحابي — خطة شهرية', 'Cloud Subscription — Monthly', 'استضافة سحابية مع نسخ احتياطي يومي ودعم 24/7', 'Cloud hosting, daily backups, 24/7 support', 350, 90, 999, 1],
+    ['SNAD-CLOUD-Y', 'اشتراك سحابي — خطة سنوية', 'Cloud Subscription — Yearly', 'خطة سنوية بخصم 20% وتدريب الفريق', 'Yearly plan, 20% off, team onboarding', 3360, 900, 999, 1],
+    ['SNAD-KDS', 'شاشة مطبخ KDS', 'Kitchen Display Screen', 'شاشة عرض أوامر المطبخ متزامنة مع نقاط البيع', 'Kitchen order display synced with POS', 2300, 1500, 18, 0],
+    ['SNAD-SCANNER', 'قارئ باركود لاسلكي', 'Wireless Barcode Scanner', 'قارئ باركود 2D لاسلكي بنطاق 20 مترًا', 'Wireless 2D scanner, 20m range', 690, 420, 85, 2],
+    ['SNAD-DRAWER', 'درج نقدية معدني', 'Metal Cash Drawer', 'درج نقدية 5 خانات بقفل إلكتروني', '5-slot cash drawer, electronic lock', 540, 330, 30, 2],
+    ['SNAD-ROLL-50', 'لفات فواتير حرارية (50)', 'Thermal Rolls (50 pack)', 'لفات حرارية 80مم معبأة بعشرة لفات', '80mm thermal rolls, pack of 10', 95, 55, 400, 2],
+    ['SNAD-WA-LINK', 'ربط واتساب للأعمال', 'WhatsApp Business Link', 'ربط الطلبات والتذاكر مع واتساب للأعمال', 'Link orders & tickets with WhatsApp Business', 480, 120, 999, 1],
   ];
   const products = [];
   for (const [sku, nameAr, nameEn, descAr, descEn, price, cost, stock, ci] of productDefs) {
@@ -73,7 +73,7 @@ async function main() {
       data: { tenantId: tenant.id, sku, nameAr, nameEn, descriptionAr: descAr, descriptionEn: descEn, price, cost, stock, status: 'ACTIVE', categoryId: cats[ci].id }
     }));
   }
-  await prisma.product.create({ data: { tenantId: tenant.id, sku: 'SANAD-LEGACY', nameAr: 'جهاز قديم (مؤرشف)', nameEn: 'Legacy Terminal (archived)', price: 900, cost: 600, stock: 0, status: 'ARCHIVED', categoryId: cats[0].id } });
+  await prisma.product.create({ data: { tenantId: tenant.id, sku: 'SNAD-LEGACY', nameAr: 'جهاز قديم (مؤرشف)', nameEn: 'Legacy Terminal (archived)', price: 900, cost: 600, stock: 0, status: 'ARCHIVED', categoryId: cats[0].id } });
   await prisma.product.create({ data: { tenantId: tenantB.id, sku: 'AFK-001', nameAr: 'غلاية ذكية', nameEn: 'Smart Kettle', price: 260, cost: 150, stock: 40, status: 'ACTIVE', categoryId: catB.id } });
 
   const cityNames = ['الرياض', 'جدة', 'الدمام', 'مكة', 'المدينة', 'الخبر', 'أبها', 'تبوك'];
@@ -110,7 +110,7 @@ async function main() {
   }
 
   const oppDefs = [
-    ['تجهيز 6 فروع بنقاط بيع SANAD Pro', 0, 0, 'NEGOTIATION', 41400, 70, 12],
+    ['تجهيز 6 فروع بنقاط بيع SNAD Pro', 0, 0, 'NEGOTIATION', 41400, 70, 12],
     ['اشتراك سنوي + وحدات AI Edge', 1, 1, 'PROPOSAL', 16800, 55, 20],
     ['تحديث منظومة 3 صيدليات', 2, 2, 'DISCOVERY', 12400, 40, 30],
     ['نقاط بيع لسوق التمور', 4, null, 'NEW', 9800, 30, 25],
@@ -213,7 +213,7 @@ async function main() {
   await prisma.auditLog.createMany({ data: [
     { tenantId: tenant.id, userId: users[0].id, action: 'SYSTEM', entity: 'Tenant', entityId: tenant.id, meta: JSON.stringify({ event: 'seed', env: 'development' }), ip: '127.0.0.1', createdAt: daysAgo(1) },
     { tenantId: tenant.id, userId: users[0].id, action: 'UPDATE', entity: 'Integration', entityId: 'shipping_spl', meta: JSON.stringify({ enabled: true }), ip: '127.0.0.1', createdAt: daysAgo(6) },
-    { tenantId: tenant.id, userId: users[1].id, action: 'CREATE', entity: 'Product', entityId: 'SANAD-AI-EDGE', meta: JSON.stringify({ price: 5900 }), ip: '127.0.0.1', createdAt: daysAgo(9) },
+    { tenantId: tenant.id, userId: users[1].id, action: 'CREATE', entity: 'Product', entityId: 'SNAD-AI-EDGE', meta: JSON.stringify({ price: 5900 }), ip: '127.0.0.1', createdAt: daysAgo(9) },
   ] });
 
   // Tenant B small data for isolation tests

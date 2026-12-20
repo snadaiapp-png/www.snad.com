@@ -1,4 +1,4 @@
-// SANAD — Role & permission matrix. Enforced server-side on every API route.
+// SNAD — Role & permission matrix. Enforced server-side on every API route.
 
 export type Role = 'OWNER' | 'MANAGER' | 'SALES' | 'SUPPORT' | 'PLATFORM_ADMIN';
 

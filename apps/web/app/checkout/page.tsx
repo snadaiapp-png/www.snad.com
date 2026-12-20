@@ -11,7 +11,7 @@ import { toast, ToastHost } from '@/components/ui/flash';
 type Cart = { items: { id: string; qty: number; product: { nameAr: string; nameEn: string; price: number } }[]; subtotal: number; tax: number; total: number; currency: string };
 type CustomerOpt = { id: string; name: string; phone: string | null; city: string | null };
 
-const SLUG = 'sanad-demo';
+const SLUG = 'snad-demo';
 
 export default function CheckoutPage() {
   const { d, locale } = useDict();

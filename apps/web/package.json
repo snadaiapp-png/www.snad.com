@@ -1,8 +1,8 @@
 {
-  "name": "sanad-web",
+  "name": "snad-web",
   "version": "2.0.0",
   "private": true,
-  "description": "SANAD — Intelligent Commerce Platform (Web Application)",
+  "description": "SNAD — Intelligent Commerce Platform (Web Application)",
   "scripts": {
     "dev": "next dev -p 3000 -H 0.0.0.0",
     "build": "prisma generate && next build",
@@ -21,6 +21,7 @@
   "dependencies": {
     "@prisma/client": "6.16.2",
     "next": "15.5.4",
+    "nodemailer": "^10.6.8",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "zod": "3.25.76"

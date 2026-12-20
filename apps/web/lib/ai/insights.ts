@@ -1,4 +1,4 @@
-// SANAD AI — Live insights & forecast, computed from the tenant's real aggregates.
+// SNAD AI — Live insights & forecast, computed from the tenant's real aggregates.
 
 import { prisma } from '@/lib/db';
 

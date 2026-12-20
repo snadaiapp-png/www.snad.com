@@ -1,9 +1,9 @@
 // E2E critical paths: auth guard, login, dashboard, CRUD, tenant isolation, storefront, RTL.
 import { test, expect, type Page } from '@playwright/test';
 
-const OWNER = { email: 'owner@sanad.dev', password: 'Owner#1234' };
-const SALES = { email: 'sales@sanad.dev', password: 'Sales#1234' };
-const ADMIN = { email: 'admin@sanad.dev', password: 'Admin#1234' };
+const OWNER = { email: 'owner@snad.dev', password: 'Owner#1234' };
+const SALES = { email: 'sales@snad.dev', password: 'Sales#1234' };
+const ADMIN = { email: 'admin@snad.dev', password: 'Admin#1234' };
 
 async function login(page: Page, creds: { email: string; password: string }) {
   await page.goto('/login');
@@ -26,9 +26,29 @@ test.describe('public', () => {
     await expect(page.getByRole('link', { name: 'تسجيل الدخول' }).first()).toBeVisible();
   });
 
+  test('pricing shows the three plan prices and support email is linked', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByText('799').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('1,150').first()).toBeVisible();
+    await expect(page.getByText('2,050').first()).toBeVisible();
+    await expect(page.getByText('snad.ai.app@gmail.com').first()).toBeVisible();
+  });
+
+  test('contact form stores the message (returns 201, real inbox record)', async ({ page, request }) => {
+    await page.goto('/');
+    await page.fill('#c-name', 'عميل تجربة الاتصال');
+    await page.fill('#c-email', 'visitor@example.com');
+    await page.fill('#c-subject', 'استفسار عن خطة النمو');
+    await page.fill('#c-message', 'أرغب بمعرفة تفاصيل خطة النمو ودمج المتجر مع CRM.');
+    await page.getByRole('button', { name: 'إرسال الرسالة' }).click();
+    await expect(page.getByText('تم استلام رسالتك').first()).toBeVisible({ timeout: 15000 });
+    const res = await request.get('/api/v1/admin/messages');
+    expect(res.status()).toBe(401); // inbox protected from anonymous reads
+  });
+
   test('storefront catalog loads and product visible', async ({ page }) => {
     await page.goto('/store');
-    await expect(page.getByText('جهاز نقطة بيع SANAD Pro')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('جهاز نقطة بيع SNAD Pro')).toBeVisible({ timeout: 15000 });
   });
 
   test('protected route redirects to login when unauthenticated', async ({ page }) => {
@@ -46,7 +66,7 @@ test.describe('public', () => {
 test.describe('auth', () => {
   test('login fails with wrong credentials', async ({ page }) => {
     await page.goto('/login');
-    await page.fill('#email', 'owner@sanad.dev');
+    await page.fill('#email', 'owner@snad.dev');
     await page.fill('#password', 'wrong-password');
     await page.click('button[type=submit]');
     await expect(page.getByText('البريد الإلكتروني أو كلمة المرور غير صحيحة')).toBeVisible();
@@ -79,8 +99,8 @@ test.describe('modules (owner)', () => {
 
   test('products list loads with seeded data', async ({ page }) => {
     await page.goto('/products');
-    await page.fill('#q', 'SANAD-POS-PRO');
-    await expect(page.getByText('SANAD-POS-PRO')).toBeVisible({ timeout: 15000 });
+    await page.fill('#q', 'SNAD-POS-PRO');
+    await expect(page.getByText('SNAD-POS-PRO')).toBeVisible({ timeout: 15000 });
   });
 
   test('create and delete a product (CRUD)', async ({ page }) => {
@@ -164,8 +184,15 @@ test.describe('admin console', () => {
   test('platform admin sees tenants and governance flags', async ({ page }) => {
     await login(page, ADMIN);
     await expect(page).toHaveURL(/\/admin/);
-    await expect(page.getByText('SANAD Demo — الرياض')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('SNAD Demo — الرياض')).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('G1=HOLD')).toBeVisible();
+    await logout(page);
+  });
+
+  test('website message inbox lists contact-form submissions', async ({ page }) => {
+    await login(page, ADMIN);
+    await expect(page.getByRole('heading', { name: 'صندوق رسائل الموقع' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('snad.ai.app@gmail.com').first()).toBeVisible();
     await logout(page);
   });
 

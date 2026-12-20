@@ -1,4 +1,4 @@
-// SANAD AI — Product recommendations from real purchase history.
+// SNAD AI — Product recommendations from real purchase history.
 // Strategy: co-purchase affinity (items bought together with the customer's items),
 // falling back to tenant best-sellers when history is thin.
 

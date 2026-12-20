@@ -6,11 +6,9 @@ import { LOCALE_COOKIE_LABEL } from '@/lib/locale-server';
 import { LocaleProvider } from '@/components/providers/locale-context';
 
 export const metadata: Metadata = {
-  title: { default: 'SANAD — سند | منصة التجارة الذكية', template: '%s | SANAD سند' },
-  description: 'SANAD — منصة التجارة الذكية: استقطاب، فهم احتياج، توصية، فرص بيعية، إتمام البيع، دعم، واحتفاظ بالعملاء. Intelligent commerce platform.',
-  icons: {
-    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
-  },
+  title: { default: 'SNAD — سند | منصة التجارة الذكية', template: '%s | SNAD سند' },
+  description: 'SNAD — منصة التجارة الذكية: استقطاب، فهم احتياج، توصية، فرص بيعية، إتمام البيع، دعم، واحتفاظ بالعملاء. Intelligent commerce platform.',
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'),
 };
 
 export const viewport: Viewport = {

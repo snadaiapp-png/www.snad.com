@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { t as tr, type Dict } from '@/lib/i18n';
 import { apiFetch } from '@/lib/client/api';
 import { ToastHost } from '@/components/ui/flash';
+import BrandLogo from '@/components/ui/brand-logo';
 
 export type ShellUser = { id: string; name: string; email: string; role: string; permissions: string[]; tenantName: string | null; unread: number };
 
@@ -91,7 +92,7 @@ export default function AppShell({ user, d, locale, children }: { user: ShellUse
     <nav aria-label="Main navigation" className="flex h-full flex-col gap-0.5 overflow-y-auto pb-8">
       <div className="px-5 pb-2 pt-6">
         <Link href="/dashboard" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-sanad-600 text-lg font-black text-white">س</span>
+          <BrandLogo height={36} priority />
           <span>
             <span className="block text-base font-black leading-none text-white">{tr(d, 'common.appName')}</span>
             <span className="block text-[10px] font-bold uppercase tracking-widest text-white/50">{tr(d, 'common.appNameLatin')}</span>

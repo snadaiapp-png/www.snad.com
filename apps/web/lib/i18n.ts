@@ -1,9 +1,9 @@
-// SANAD — Bilingual dictionary (ar default RTL, en LTR). The `en` object is typed
+// SNAD — Bilingual dictionary (ar default RTL, en LTR). The `en` object is typed
 // against `ar` so a missing translation is a compile-time error.
 
 const ar = {
   common: {
-    appName: 'سند', appNameLatin: 'SANAD',
+    appName: 'سند', appNameLatin: 'SNAD', supportEmail: 'snad.ai.app@gmail.com',
     tagline: 'منصة التجارة الذكية التي تدير أعمالك ٢٤/٧',
     search: 'بحث', add: 'إضافة', edit: 'تعديل', delete: 'حذف', save: 'حفظ', cancel: 'إلغاء',
     confirm: 'تأكيد', actions: 'إجراءات', status: 'الحالة', createdAt: 'تاريخ الإنشاء',
@@ -56,6 +56,12 @@ const ar = {
     planF1: 'مستخدمان ونقطة بيع واحدة', planF2: 'المساعد الذكي والتقارير الأساسية',
     planF3: '١٠ مستخدمين و٥ نقاط بيع', planF4: 'مساعد ذكي كامل وسوق التكاملات',
     planF5: 'مستخدمون غير محدودين', planF6: 'تكاملات مخصصة و مدير نجاح مخصص',
+    contactTitle: 'تواصل معنا', contactSub: 'أرسل رسالتك الآن — تُحفظ في صندوق وارد المنصة وتُوصل إلى بريد الدعم مباشرة.',
+    contactSubject: 'الموضوع', contactMessage: 'رسالتك', contactSend: 'إرسال الرسالة',
+    contactSending: 'جارٍ الإرسال…', contactSent: 'تم استلام رسالتك — سنعاود التواصل قريبًا.',
+    contactSentPending: 'تم استلام رسالتك وحفظها في صندوق الوارد — التسليم إلى البريد بانتظار تهيئة SMTP.',
+    contactDirect: 'أو راسلنا مباشرة على', contactPhoneLabel: 'رقم الجوال (اختياري)',
+    contactShortMsg: 'الرسالة قصيرة جدًا — ١٠ أحرف على الأقل',
     ctaTitle: 'جاهز لتشغيل أعمالك بذكاء؟', ctaSub: 'أنشئ حساب مؤسستك الآن وابدأ من لوحة التحكم مباشرة.',
     footerRights: 'جميع الحقوق محفوظة', footerDemo: 'هذا الموقع بيئة عرض تطويرية — لا مدفوعات حقيقية ولا بيانات إنتاجية.',
   },
@@ -248,6 +254,11 @@ const ar = {
     activateTenant: 'تنشيط المؤسسة', suspendWarn: 'سيُمنع دخول جميع مستخدمي المؤسسة. متابعة؟',
     platformStats: 'إحصاءات المنصة', totalTenants: 'المؤسسات', totalOrders: 'الطلبات',
     totalTickets: 'التذاكر', deniedNote: 'هذه المنطقة لمديري المنصة فقط',
+    messages: 'صندوق رسائل الموقع', messagesSub: 'الرسائل الواردة من نموذج التواصل — تُرسل تلقائيًا إلى بريد الدعم عند تهيئة SMTP.',
+    msgFrom: 'المرسل', msgContact: 'بيانات التواصل', msgDelivery: 'التسليم للبريد',
+    deliverySENT: 'أُرسلت للبريد', deliveryPENDING: 'بانتظار SMTP', deliveryFAILED: 'فشل الإرسال',
+    msgNew: 'جديدة', msgRead: 'مقروءة', markRead: 'تحديد كمقروءة', noMessages: 'لا رسائل واردة بعد',
+    messagesLoaded: 'تم تحميل الرسائل',
   },
   errors: {
     401: 'غير مصرح — سجّل الدخول أولًا', 403: 'ليست لديك صلاحية لهذا الإجراء',
@@ -265,7 +276,7 @@ const ar = {
 export type Dict = typeof ar;
 const en: Dict = {
   common: {
-    appName: 'SANAD', appNameLatin: 'SANAD',
+    appName: 'SNAD', appNameLatin: 'SNAD', supportEmail: 'snad.ai.app@gmail.com',
     tagline: 'The intelligent commerce platform running your business 24/7',
     search: 'Search', add: 'Add', edit: 'Edit', delete: 'Delete', save: 'Save', cancel: 'Cancel',
     confirm: 'Confirm', actions: 'Actions', status: 'Status', createdAt: 'Created',
@@ -294,8 +305,8 @@ const en: Dict = {
   },
   landing: {
     badge: 'An intelligent business platform — not a brochure site',
-    heroTitle: 'SANAD: the intelligent operating system for your commerce',
-    heroSub: 'From first visit to invoice settlement and renewal — SANAD runs the full commerce cycle: acquisition, needs understanding, product recommendation, opportunity management, deal closure, support and retention.',
+    heroTitle: 'SNAD: the intelligent operating system for your commerce',
+    heroSub: 'From first visit to invoice settlement and renewal — SNAD runs the full commerce cycle: acquisition, needs understanding, product recommendation, opportunity management, deal closure, support and retention.',
     heroCta: 'Start your trial', heroSecondary: 'Explore modules',
     stat1: 'Operational modules', stat2: 'UI languages', stat3: 'Ongoing support', stat4: 'Target availability',
     flowTitle: 'The intelligent commerce cycle — seven always-on stages',
@@ -308,7 +319,7 @@ const en: Dict = {
     flow6: 'After-sales support', flow6d: 'Prioritized support tickets with assignment and full follow-up history.',
     flow7: 'Retention', flow7d: 'Notifications, periodic reports, overdue invoices and stalled opportunities.',
     featuresTitle: 'Platform modules', featuresSub: 'Every module is real and database-backed — no fake shells.',
-    whyTitle: 'Why SANAD?', whySub: 'We studied the best of the market and built an independent identity.',
+    whyTitle: 'Why SNAD?', whySub: 'We studied the best of the market and built an independent identity.',
     why1: 'Real integration, not silos', why1d: 'Customer, opportunity, quotation, order and invoice share one record — no re-entry.',
     why2: 'Arabic first', why2d: 'Full Arabic RTL beside English LTR, with invoices in both languages.',
     why3: 'Explainable intelligence', why3d: 'Lead scores and recommendations follow explicit rules on your actual data.',
@@ -318,6 +329,12 @@ const en: Dict = {
     planF1: '2 users, 1 POS terminal', planF2: 'AI assistant & core reports',
     planF3: '10 users, 5 POS terminals', planF4: 'Full AI assistant & marketplace',
     planF5: 'Unlimited users', planF6: 'Custom integrations & dedicated success manager',
+    contactTitle: 'Contact us', contactSub: 'Send your message now — it lands in the platform inbox and is delivered straight to the support mailbox.',
+    contactSubject: 'Subject', contactMessage: 'Your message', contactSend: 'Send message',
+    contactSending: 'Sending…', contactSent: 'Message received — we will get back to you soon.',
+    contactSentPending: 'Message received and stored in the inbox — email delivery awaits SMTP configuration.',
+    contactDirect: 'Or email us directly at', contactPhoneLabel: 'Phone number (optional)',
+    contactShortMsg: 'Message is too short — at least 10 characters',
     ctaTitle: 'Ready to run your business intelligently?', ctaSub: 'Create your organization account and start from the dashboard.',
     footerRights: 'All rights reserved', footerDemo: 'This site is a development showcase — no real payments, no production data.',
   },
@@ -510,6 +527,11 @@ const en: Dict = {
     activateTenant: 'Activate tenant', suspendWarn: 'All tenant users will be blocked. Continue?',
     platformStats: 'Platform stats', totalTenants: 'Tenants', totalOrders: 'Orders',
     totalTickets: 'Tickets', deniedNote: 'This area is for platform admins only',
+    messages: 'Website message inbox', messagesSub: 'Incoming messages from the contact form — auto-delivered to the support mailbox once SMTP is configured.',
+    msgFrom: 'Sender', msgContact: 'Contact details', msgDelivery: 'Email delivery',
+    deliverySENT: 'Delivered by email', deliveryPENDING: 'Awaiting SMTP', deliveryFAILED: 'Delivery failed',
+    msgNew: 'New', msgRead: 'Read', markRead: 'Mark as read', noMessages: 'No messages yet',
+    messagesLoaded: 'Messages loaded',
   },
   errors: {
     401: 'Unauthorized — sign in first', 403: 'You lack permission for this action',
