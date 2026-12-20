@@ -184,14 +184,19 @@ test.describe('admin console', () => {
   test('platform admin sees tenants and governance flags', async ({ page }) => {
     await login(page, ADMIN);
     await expect(page).toHaveURL(/\/admin/);
-    await expect(page.getByText('SNAD Demo — الرياض')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('G1=HOLD')).toBeVisible();
+    // Governance badges (G1=HOLD / PRODUCTION / PAYMENTS) render on the dashboard.
+    await expect(page.getByText('G1=HOLD')).toBeVisible({ timeout: 15000 });
+    // The tenants registry lives at /admin/tenants.
+    await page.goto('/admin/tenants');
+    await expect(page.getByText('SNAD Demo — الرياض').first()).toBeVisible({ timeout: 15000 });
     await logout(page);
   });
 
   test('website message inbox lists contact-form submissions', async ({ page }) => {
     await login(page, ADMIN);
-    await expect(page.getByRole('heading', { name: 'صندوق رسائل الموقع' })).toBeVisible({ timeout: 15000 });
+    // The visitor-messages inbox lives at /admin/messages.
+    await page.goto('/admin/messages');
+    await expect(page.getByRole('heading', { name: 'رسائل الزوار' })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('snad.ai.app@gmail.com').first()).toBeVisible();
     await logout(page);
   });

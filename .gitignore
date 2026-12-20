@@ -9,3 +9,4 @@ db/custom.db
 db/
 .zcode-site/
 *.tsbuildinfo
+.zcode-site.json
