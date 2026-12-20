@@ -9,7 +9,9 @@
 //   npm run db:bootstrap-admin
 //
 // Behavior:
-//  - Account missing  → create it with role PLATFORM_ADMIN (hash stored, scrypt).
+//  - Account missing  → create it with the architecture's super-admin role
+//    (PLATFORM_ADMIN = "Super Admin" in lib/security/permissions.ts). The
+//    requested role SANAD_INITIAL_ADMIN_ROLE=SUPER_ADMIN is accepted and mapped.
 //  - Account existing → verify identity + role; NEVER duplicate; NEVER touch
 //    the password unless SANAD_INITIAL_ADMIN_RESET=1 is explicitly provided.
 //  - Password is never printed; only non-identifying status lines are output.
@@ -47,14 +49,28 @@ async function main() {
     console.error('[bootstrap-admin] Password too short (min 12 chars) — nothing done.');
     process.exit(2);
   }
+  if (/^\s|\s$/.test(password) || /[\u0000-\u001f]/.test(password)) {
+    console.error('[bootstrap-admin] Password must not start/end with spaces or contain control characters — nothing done.');
+    process.exit(2);
+  }
+
+  // Role: only the platform super-admin role can be requested. SUPER_ADMIN is
+  // the canonical name; PLATFORM_ADMIN is the architecture's storage value
+  // (see lib/security/permissions.ts — PLATFORM_ADMIN is labeled "Super Admin").
+  const requested = (process.env.SANAD_INITIAL_ADMIN_ROLE ?? 'SUPER_ADMIN').trim().toUpperCase();
+  if (requested !== 'SUPER_ADMIN' && requested !== 'PLATFORM_ADMIN') {
+    console.error(`[bootstrap-admin] Unsupported SANAD_INITIAL_ADMIN_ROLE=${requested} — allowed: SUPER_ADMIN. Nothing done.`);
+    process.exit(2);
+  }
+  const role = 'PLATFORM_ADMIN';
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
-    const roleOk = existing.role === 'PLATFORM_ADMIN';
+    const roleOk = existing.role === role;
     const passOk = verifyPassword(password, existing.passwordHash);
     if (!roleOk) {
-      await prisma.user.update({ where: { id: existing.id }, data: { role: 'PLATFORM_ADMIN' } });
-      console.log(`[bootstrap-admin] Existing account role corrected to PLATFORM_ADMIN: ${email}`);
+      await prisma.user.update({ where: { id: existing.id }, data: { role } });
+      console.log(`[bootstrap-admin] Existing account role corrected to ${role} (Super Admin): ${email}`);
     }
     if (passOk) {
       console.log(`[bootstrap-admin] Account verified (no duplicate created): ${email}`);
@@ -73,13 +89,13 @@ async function main() {
       email,
       passwordHash: hashPassword(password),
       name: (process.env.SANAD_INITIAL_ADMIN_NAME ?? 'مدير المنصة').slice(0, 120),
-      role: 'PLATFORM_ADMIN',
+      role,
       tenantId: null,
       status: 'ACTIVE',
     },
     select: { id: true, email: true, role: true },
   });
-  console.log(`[bootstrap-admin] Super Admin created: ${created.email} (${created.role})`);
+  console.log(`[bootstrap-admin] Super Admin created: ${created.email} (${created.role}${requested === 'SUPER_ADMIN' ? ' ← SUPER_ADMIN' : ''})`);
 }
 
 main()
