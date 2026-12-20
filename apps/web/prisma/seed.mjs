@@ -21,6 +21,11 @@ async function main() {
     prisma.product.deleteMany(), prisma.category.deleteMany(),
     prisma.customer.deleteMany(), prisma.notification.deleteMany(),
     prisma.auditLog.deleteMany(), prisma.session.deleteMany(), prisma.user.deleteMany(),
+    prisma.socialPost.deleteMany(), prisma.socialConnector.deleteMany(), prisma.socialLink.deleteMany(),
+    prisma.emailDelivery.deleteMany(), prisma.emailTemplate.deleteMany(),
+    prisma.cmsSection.deleteMany(), prisma.cmsPage.deleteMany(), prisma.mediaAsset.deleteMany(),
+    prisma.pricingPlan.deleteMany(), prisma.entityVersion.deleteMany(), prisma.siteSetting.deleteMany(),
+    prisma.message.deleteMany(),
     prisma.tenant.deleteMany(),
   ]);
 
@@ -220,9 +225,100 @@ async function main() {
   await prisma.customer.create({ data: { tenantId: tenantB.id, name: 'عميل الأفق التجريبي', email: 'c1@alofok.sa', phone: '0553330001', city: 'الرياض' } });
   await prisma.product.update({ where: { id: (await prisma.product.findFirst({ where: { tenantId: tenantB.id } })).id }, data: { stock: 40 } });
 
+
+  // ---------- Admin Control Center data ----------
+
+  // Pricing plans — the platform's single price source (799 / 1150 / 2050 SAR monthly)
+  const planDefs = [
+    ['starter', 'البداية', 'Starter', 799, 0, false, 0, ['مستخدمان ونقطة بيع واحدة', 'المساعد الذكي والتقارير الأساسية'], ['2 users, 1 POS terminal', 'AI assistant & basic reports']],
+    ['growth', 'النمو', 'Growth', 1150, 0, true, 1, ['١٠ مستخدمين و٥ نقاط بيع', 'مساعد ذكي كامل وسوق التكاملات'], ['10 users, 5 POS terminals', 'Full AI assistant & integrations marketplace']],
+    ['scale', 'التوسع', 'Scale', 2050, 0, false, 2, ['مستخدمون غير محدودين', 'تكاملات مخصصة و مدير نجاح مخصص'], ['Unlimited users', 'Custom integrations & dedicated success manager']],
+  ];
+  for (const [key, nameAr, nameEn, basePrice, discountPct, featured, position, featuresAr, featuresEn] of planDefs) {
+    const plan = await prisma.pricingPlan.create({
+      data: {
+        key, nameAr, nameEn, basePrice, discountPct, currency: 'SAR', period: 'MONTHLY',
+        taxRate: 0.15, trialDays: 14, featured, position, status: 'PUBLISHED', visible: true,
+        featuresAr: JSON.stringify(featuresAr), featuresEn: JSON.stringify(featuresEn),
+        badgeAr: featured ? 'الأكثر اختيارًا' : null, badgeEn: featured ? 'Most popular' : null,
+      },
+    });
+    await prisma.entityVersion.create({ data: { entity: 'PricingPlan', entityId: plan.id, versionNo: 1, snapshot: JSON.stringify(plan), note: 'seed' } });
+  }
+
+  // Site settings defaults (editable in Admin → Settings; contact email = admin mailbox)
+  await prisma.siteSetting.createMany({ data: [
+    { key: 'contact.email', value: 'snad.ai.app@gmail.com', type: 'text' },
+    { key: 'contact.companyName', value: 'SNAD — منصة التجارة الذكية', type: 'text' },
+    { key: 'contact.phone', value: '', type: 'text' },
+    { key: 'contact.city', value: 'الرياض', type: 'text' },
+    { key: 'contact.country', value: 'المملكة العربية السعودية', type: 'text' },
+    { key: 'contact.workingHours', value: 'الأحد — الخميس، 9ص — 6م', type: 'text' },
+    { key: 'email.senderName', value: 'SNAD Website', type: 'text' },
+    { key: 'email.replyTo', value: 'snad.ai.app@gmail.com', type: 'text' },
+    { key: 'seo.defaultTitle', value: 'SNAD — سند | منصة التجارة الذكية', type: 'text' },
+    { key: 'seo.defaultDescription', value: 'سند: نظام التشغيل الذكي لأعمالك التجارية — استقطاب، فهم احتياج، توصية، فرص، إتمام بيع، دعم، واحتفاظ بالعملاء.', type: 'text' },
+  ] });
+
+  // Social links displayed on the public website (footer)
+  await prisma.socialLink.createMany({ data: [
+    { platform: 'instagram', url: 'https://instagram.com/snad.ai.app', label: 'Instagram', position: 0 },
+    { platform: 'x', url: 'https://x.com/snad_ai_app', label: 'X', position: 1 },
+    { platform: 'linkedin', url: 'https://linkedin.com/company/snad-ai-app', label: 'LinkedIn', position: 2 },
+    { platform: 'youtube', url: 'https://youtube.com/@snad-ai-app', label: 'YouTube', position: 3 },
+    { platform: 'tiktok', url: 'https://tiktok.com/@snad.ai.app', label: 'TikTok', position: 4 },
+  ] });
+
+  // Social API connectors — honest NOT_CONNECTED (official OAuth credentials not provided yet)
+  await prisma.socialConnector.createMany({ data: [
+    { platform: 'instagram', status: 'NOT_CONNECTED' },
+    { platform: 'x', status: 'NOT_CONNECTED' },
+    { platform: 'tiktok', status: 'NOT_CONNECTED' },
+    { platform: 'linkedin', status: 'NOT_CONNECTED' },
+    { platform: 'youtube', status: 'NOT_CONNECTED' },
+  ] });
+
+  // Email templates (defaults; editable in Admin → Email)
+  await prisma.emailTemplate.createMany({ data: [
+    {
+      key: 'contact_admin', subjectAr: 'رسالة جديدة من موقع سند', subjectEn: 'New website message — SNAD',
+      bodyHtml: '<h2>رسالة جديدة من موقع SNAD</h2><table border="0" cellpadding="6"><tr><td><strong>الاسم:</strong></td><td>{{name}}</td></tr><tr><td><strong>البريد:</strong></td><td>{{email}}</td></tr><tr><td><strong>الجوال:</strong></td><td>{{phone}}</td></tr><tr><td><strong>الموضوع:</strong></td><td>{{subject}}</td></tr><tr><td><strong>الوقت:</strong></td><td>{{time}}</td></tr></table><hr /><p>{{message}}</p>',
+    },
+    {
+      key: 'contact_ack', subjectAr: 'تم استلام رسالتك — سند', subjectEn: 'We received your message — SNAD',
+      bodyHtml: '<h2>شكرًا لتواصلك مع سند</h2><p>مرحبًا {{name}}،</p><p>لقد استلمنا رسالتك بخصوص: <strong>{{subject}}</strong> وسيتواصل معك فريق سند في أقرب وقت.</p><p>فريق سند — SNAD</p>',
+    },
+  ] });
+
+  // Demo CMS page (published) — proves the Draft → Preview → Publish → Public loop
+  const cmsPage = await prisma.cmsPage.create({
+    data: {
+      slug: 'about', titleAr: 'عن سند', titleEn: 'About SNAD', status: 'PUBLISHED', publishedAt: new Date(),
+      seoTitle: 'عن سند — منصة التجارة الذكية', seoDescription: 'تعرّف على سند ودورة التجارة الذكية بالكامل.',
+      sections: {
+        create: [
+          { type: 'hero', titleAr: 'منصة واحدة تشغّل دورة التجارة كاملة', titleEn: 'One platform running the full commerce loop', bodyAr: '<p>سند ليس موقعًا تعريفيًا — بل نظام تشغيل ذكي لأعمالك: استقطاب، فهم احتياج، توصية، فرص بيعية، إتمام البيع، دعم، واحتفاظ بالعملاء.</p>', bodyEn: '<p>SNAD is not a brochure site — it is an intelligent business operating system: acquisition, need understanding, recommendation, opportunities, closing, support and retention.</p>', data: JSON.stringify({ ctaLabel: 'ابدأ التجربة الآن', ctaHref: '/register' }), position: 0 },
+          { type: 'features', titleAr: 'لماذا سند؟', titleEn: 'Why SNAD?', data: JSON.stringify({ items: [
+            { titleAr: 'تكامل حقيقي', titleEn: 'Real integration', descAr: 'العميل والفرصة والفاتورة تشترك في سجل واحد.', descEn: 'Customer, opportunity and invoice share one record.' },
+            { titleAr: 'عربي أولًا', titleEn: 'Arabic first', descAr: 'واجهة RTL كاملة بجانب الإنجليزية.', descEn: 'Full RTL UI alongside English.' },
+            { titleAr: 'ذكاء قابل للتفسير', titleEn: 'Explainable AI', descAr: 'توصيات مبنية على قواعد واضحة على بياناتك.', descEn: 'Recommendations from clear rules on your data.' },
+          ] }), position: 1 },
+          { type: 'text', titleAr: 'رسالتنا', titleEn: 'Our mission', bodyAr: '<p>نمنح كل تاجر سعودي أدوات كانت حكرًا على الشركات الكبرى — بواجهة عربية بسيطة وذكاء حقيقي.</p>', bodyEn: '<p>We give every Saudi merchant tools that used to be enterprise-only — with a simple Arabic UI and real intelligence.</p>', position: 2 },
+        ],
+      },
+    },
+  });
+  await prisma.entityVersion.create({ data: { entity: 'CmsPage', entityId: cmsPage.id, versionNo: 1, snapshot: JSON.stringify({ titleAr: cmsPage.titleAr, titleEn: cmsPage.titleEn, slug: cmsPage.slug }), note: 'seed' } });
+
+  // Demo inbox message (visitor → platform inbox; SMTP off → PENDING, never lost)
+  await prisma.message.create({
+    data: { name: 'عبدالله السالم', email: 'abdullah@example.com', phone: '0551234567', subject: 'استفسار عن الأسعار', body: 'أرغب في معرفة تفاصيل خطة النمو وطريقة التفعيل.', locale: 'ar', delivery: 'PENDING', ip: '127.0.0.1' },
+  });
+
   console.log('Seed complete:', {
     tenants: 3, users: 6, products: products.length + 2, customers: customers.length + 1,
     orders: orders.length, quotations: quotations.length, leads: leads.length, opportunities: opportunities.length,
+    plans: 3, cmsPages: 1, socialLinks: 5, messages: 1,
   });
 }
 

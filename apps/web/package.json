@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "db:push": "prisma db push",
     "db:seed": "node prisma/seed.mjs",
-    "db:reset": "node prisma/reset.mjs"
+    "db:reset": "node prisma/reset.mjs",
+    "db:bootstrap-admin": "node scripts/bootstrap-admin.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"
