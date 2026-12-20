@@ -1,14 +1,13 @@
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/auth/session';
 import { getDict } from '@/lib/locale-server';
-import AdminClient from '@/components/modules/admin-console';
+import DashboardClient from '@/components/admin/dashboard-client';
 
-export const metadata = { title: 'Platform Admin' };
+export const metadata = { title: 'Admin — Dashboard' };
 
-export default async function AdminPage() {
+export default async function AdminDashboardPage() {
   const user = await getSessionUser();
   if (!user) redirect('/login');
-  if (user.role !== 'PLATFORM_ADMIN') redirect('/dashboard');
   const { d, locale } = await getDict();
-  return <AdminClient d={d} locale={locale} adminName={user.name} />;
+  return <DashboardClient d={d} locale={locale} isSuper={user.role === 'PLATFORM_ADMIN'} />;
 }

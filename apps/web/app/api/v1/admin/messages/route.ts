@@ -1,22 +1,35 @@
+import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
-import { requirePermission } from '@/lib/auth/session';
-import { ok, handleApiError } from '@/lib/api/http';
+import { requirePermission, clientIp } from '@/lib/auth/session';
+import { ok, handleApiError, paginationParams } from '@/lib/api/http';
+import { supportEmail, smtpConfigured } from '@/lib/mail';
 
-const DEFAULT_SUPPORT_EMAIL = 'snad.ai.app@gmail.com';
-
-// Platform-admin inbox — every message submitted from the public contact form.
-// Isolated by admin.platform permission (platform-level data, not tenant data).
-export async function GET() {
+// Admin → Contact Messages inbox (durable DB records + delivery status).
+export async function GET(req: NextRequest) {
   try {
-    await requirePermission('admin.platform');
-    const messages = await prisma.message.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
+    await requirePermission('contacts.view');
+    const url = new URL(req.url);
+    const { page, pageSize, skip, take } = paginationParams(url, 15);
+    const q = (url.searchParams.get('q') ?? '').trim();
+    const status = url.searchParams.get('status') ?? '';
+    const delivery = url.searchParams.get('delivery') ?? '';
+    const where = {
+      ...(status && status !== 'ALL' ? { status } : {}),
+      ...(delivery && delivery !== 'ALL' ? { delivery } : {}),
+      ...(q ? {
+        OR: [
+          { name: { contains: q } }, { email: { contains: q } },
+          { subject: { contains: q } }, { body: { contains: q } },
+        ],
+      } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      prisma.message.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take }),
+      prisma.message.count({ where }),
+    ]);
     return ok({
-      messages,
-      supportEmail: (process.env.SUPPORT_EMAIL ?? '').trim() || DEFAULT_SUPPORT_EMAIL,
-      smtpConfigured: Boolean((process.env.SMTP_HOST ?? '').trim()),
+      items: rows, page, pageSize, total,
+      supportEmail: await supportEmail(), smtpConfigured: smtpConfigured(),
     });
   } catch (e) {
     return handleApiError(e);

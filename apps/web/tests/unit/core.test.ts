@@ -33,9 +33,22 @@ describe('permissions matrix', () => {
     expect(hasPermission('SUPPORT', 'orders.manage')).toBe(false);
     expect(hasPermission('SUPPORT', 'quotations.manage')).toBe(false);
   });
-  it('platform admin only admin area', () => {
+  it('platform admin (super admin) holds every site permission except storefront.buy', () => {
     expect(hasPermission('PLATFORM_ADMIN', 'admin.platform')).toBe(true);
-    expect(hasPermission('PLATFORM_ADMIN', 'orders.view')).toBe(false);
+    expect(hasPermission('PLATFORM_ADMIN', 'content.manage')).toBe(true);
+    expect(hasPermission('PLATFORM_ADMIN', 'pricing.manage')).toBe(true);
+    expect(hasPermission('PLATFORM_ADMIN', 'orders.view')).toBe(true);
+    expect(hasPermission('PLATFORM_ADMIN', 'storefront.buy')).toBe(false);
+  });
+  it('site editor manages content/media/seo but NOT pricing/users/platform', () => {
+    expect(hasPermission('SITE_EDITOR', 'content.manage')).toBe(true);
+    expect(hasPermission('SITE_EDITOR', 'media.manage')).toBe(true);
+    expect(hasPermission('SITE_EDITOR', 'seo.manage')).toBe(true);
+    expect(hasPermission('SITE_EDITOR', 'pricing.view')).toBe(false);
+    expect(hasPermission('SITE_EDITOR', 'pricing.manage')).toBe(false);
+    expect(hasPermission('SITE_EDITOR', 'users.manage')).toBe(false);
+    expect(hasPermission('SITE_EDITOR', 'admin.platform')).toBe(false);
+    expect(hasPermission('SITE_EDITOR', 'settings.manage')).toBe(false);
   });
   it('unknown role gets nothing', () => {
     expect(permissionsFor('HACKER')).toHaveLength(0);

@@ -107,3 +107,9 @@ export function clientIp(req: Request): string {
   if (fwd) return fwd.split(',')[0].trim();
   return req.headers.get('x-real-ip') ?? '127.0.0.1';
 }
+
+/** Page-level gate for the Admin Control Center (server components). */
+export async function requirePagePermission(permission: Permission): Promise<SessionUser> {
+  const user = await requirePermission(permission);
+  return user;
+}

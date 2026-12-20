@@ -3,12 +3,14 @@ import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { audit } from '@/lib/audit';
 import { clientIp } from '@/lib/auth/session';
-import { deliverToSupportInbox, smtpConfigured, supportEmail } from '@/lib/mail';
+import { deliverContactNotification, deliverContactAck, smtpConfigured, supportEmail } from '@/lib/mail';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 
 // Public endpoint — receives every message sent from the website contact form.
-// Each message is stored in the platform inbox (Message table) and delivered to
-// SUPPORT_EMAIL (snad.ai.app@gmail.com) via SMTP when configured.
+// Flow: validate → store (durable DB record) → email the admin mailbox
+// (site setting contact.email = snad.ai.app@gmail.com) → acknowledge the
+// visitor. Delivery status is stored honestly; a failed email never loses
+// the message (it stays in the admin inbox for retry).
 
 const bodySchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -43,27 +45,35 @@ export async function POST(req: NextRequest) {
     if ('response' in parsed) return parsed.response;
     const d = parsed.data;
 
-    const delivery = await deliverToSupportInbox({
-      name: d.name, email: d.email, phone: d.phone ?? null,
-      subject: d.subject, body: d.message, locale: d.locale,
-    });
-
+    // 1) Durable record first — the message is never lost even if email fails.
     const created = await prisma.message.create({
       data: {
         name: d.name, email: d.email, phone: d.phone ?? null,
         subject: d.subject, body: d.message, locale: d.locale,
-        delivery: delivery.status,
-        deliveryError: delivery.error ?? null,
+        delivery: 'PENDING',
         ip,
       },
     });
+
+    // 2) Admin mailbox notification (contact.email → snad.ai.app@gmail.com).
+    const delivery = await deliverContactNotification({
+      id: created.id, name: d.name, email: d.email, phone: d.phone ?? null,
+      subject: d.subject, body: d.message, locale: d.locale, createdAt: created.createdAt,
+    });
+    await prisma.message.update({
+      where: { id: created.id },
+      data: { delivery: delivery.status, deliveryError: delivery.error ?? null },
+    });
+
+    // 3) Visitor acknowledgement (best-effort; status recorded in EmailDelivery).
+    await deliverContactAck({ id: created.id, name: d.name, email: d.email, subject: d.subject });
 
     await audit({
       tenantId: null, userId: null, action: 'CREATE', entity: 'Message', entityId: created.id,
       meta: { subject: d.subject, delivery: delivery.status, smtp: smtpConfigured() }, ip,
     });
 
-    return ok({ id: created.id, delivery: delivery.status, supportEmail: supportEmail() }, 201);
+    return ok({ id: created.id, delivery: delivery.status, supportEmail: await supportEmail() }, 201);
   } catch (e) {
     return handleApiError(e);
   }

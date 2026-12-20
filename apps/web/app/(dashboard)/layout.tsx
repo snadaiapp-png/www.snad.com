@@ -9,7 +9,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const user = await getSessionUser();
   if (!user) redirect('/login');
   if (user.role === 'PLATFORM_ADMIN') redirect('/admin');
-  if (!user.tenantId || !user.tenant) redirect('/login');
+  if (!user.tenantId || !user.tenant) {
+    redirect(user.role === 'SITE_EDITOR' ? '/admin' : '/login');
+  }
 
   const { d, locale } = await getDict();
   const unread = await prisma.notification.count({ where: { tenantId: user.tenantId, read: false } });

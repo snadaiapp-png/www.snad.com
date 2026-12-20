@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { verifyPassword } from '@/lib/security/passwords';
 import { createSession, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
+import { ADMIN_CENTER_ROLES, type Role } from '@/lib/security/permissions';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 
 const schema = z.object({
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
 
     await createSession(user.id);
     await audit({ tenantId: user.tenantId, userId: user.id, action: 'LOGIN', entity: 'User', entityId: user.id, ip: clientIp(req) });
-    return ok({ id: user.id, name: user.name, role: user.role, redirect: user.role === 'PLATFORM_ADMIN' ? '/admin' : '/dashboard' });
+    return ok({ id: user.id, name: user.name, role: user.role, redirect: ADMIN_CENTER_ROLES.includes(user.role as Role) ? '/admin' : '/dashboard' });
   } catch (e) {
     return handleApiError(e);
   }

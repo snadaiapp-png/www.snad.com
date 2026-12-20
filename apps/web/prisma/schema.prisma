@@ -366,11 +366,190 @@ model Message {
   subject       String
   body          String
   locale        String   @default("ar")
-  status        String   @default("NEW") // NEW | READ
+  status        String   @default("NEW") // NEW | READ | RESOLVED | ARCHIVED
   delivery      String   @default("PENDING") // SENT | PENDING | FAILED
   deliveryError String?
   ip            String?
   createdAt     DateTime @default(now())
   @@index([createdAt])
   @@index([status])
+}
+
+// ---------- Admin Control Center — site content & settings ----------
+
+// Single source of truth for site-wide settings (branding, contact, SEO,
+// email display config). Values are keyed strings/JSON — never secrets.
+model SiteSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   @default("")
+  type      String   @default("text") // text | json | media
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Immutable version history for important entities (pages, settings, plans).
+// Restore creates a NEW version — audit history is never erased.
+model EntityVersion {
+  id        String   @id @default(cuid())
+  entity    String   // CmsPage | SiteSetting | PricingPlan
+  entityId  String
+  versionNo Int
+  snapshot  String // JSON snapshot of the entity at this version
+  note      String?
+  actorId   String?
+  actorName String?
+  createdAt DateTime @default(now())
+  @@index([entity, entityId])
+}
+
+// CMS pages composed of reorderable sections. DRAFT → PREVIEW → PUBLISHED.
+model CmsPage {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  titleAr     String
+  titleEn     String
+  status      String    @default("DRAFT") // DRAFT | PUBLISHED
+  publishedAt DateTime?
+  seoTitle    String?
+  seoDescription String?
+  ogTitle     String?
+  ogDescription String?
+  ogImageId   String?
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  sections    CmsSection[]
+}
+
+model CmsSection {
+  id        String   @id @default(cuid())
+  pageId    String
+  type      String // hero | text | features | faq | cta | cards
+  titleAr   String?
+  titleEn   String?
+  bodyAr    String? // sanitized rich-text HTML
+  bodyEn    String?
+  data      String? // JSON: items[], cta, imageId, links…
+  position  Int      @default(0)
+  hidden    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  page      CmsPage  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  @@index([pageId])
+}
+
+// Media library assets stored on local dev disk, served via /api/v1/media/[id]/raw.
+model MediaAsset {
+  id          String   @id @default(cuid())
+  filename    String
+  mime        String
+  size        Int
+  alt         String   @default("")
+  caption     String   @default("")
+  storagePath String
+  archived    Boolean  @default(false)
+  uploadedBy  String?
+  createdAt   DateTime @default(now())
+}
+
+// Platform pricing plans — the ONLY price source. Public pages render
+// published plans from here; never hardcoded prices.
+model PricingPlan {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  nameAr      String
+  nameEn      String
+  basePrice   Float
+  discountPct Float     @default(0)
+  currency    String    @default("SAR")
+  period      String    @default("MONTHLY") // MONTHLY | ANNUAL
+  taxRate     Float     @default(0.15)
+  trialDays   Int       @default(0)
+  featuresAr  String    @default("[]")
+  featuresEn  String    @default("[]")
+  badgeAr     String?
+  badgeEn     String?
+  featured    Boolean   @default(false)
+  visible     Boolean   @default(true)
+  status      String    @default("PUBLISHED") // DRAFT | PUBLISHED | ARCHIVED
+  startsAt    DateTime?
+  endsAt      DateTime?
+  position    Int       @default(0)
+  updatedBy   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// Social account links displayed on the public website (footer/contact/CTA).
+model SocialLink {
+  id        String   @id @default(cuid())
+  platform  String // instagram | x | tiktok | linkedin | youtube | whatsapp | snapchat
+  url       String
+  label     String?
+  enabled   Boolean  @default(true)
+  position  Int      @default(0)
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+// Social platform API connectors — real OAuth/API integrations only.
+// Status is honest: CONNECTED | NOT_CONNECTED | BLOCKED | UNVERIFIED.
+// Credentials live in env/secret store only — never in the database.
+model SocialConnector {
+  id          String    @id @default(cuid())
+  platform    String    @unique
+  status      String    @default("NOT_CONNECTED")
+  accountRef  String? // display-only account handle (non-secret)
+  requiredEnv String? // JSON list of env vars required to connect
+  blocker     String?
+  lastEventAt DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
+// Social composer drafts / scheduled / published attempts.
+model SocialPost {
+  id           String    @id @default(cuid())
+  platform     String
+  content      String
+  mediaAssetId String?
+  link         String?
+  status       String    @default("DRAFT") // DRAFT | SCHEDULED | PUBLISHING | PUBLISHED | FAILED
+  scheduledAt  DateTime?
+  publishedAt  DateTime?
+  externalUrl  String?
+  externalId   String?
+  errorClass   String? // BLOCKED_NO_CREDENTIALS | API_ERROR | VALIDATION
+  error        String?
+  createdBy    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+// Editable email templates (sanitized HTML). Preview → Test Send → Save → Publish.
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  key       String   @unique // contact_ack | contact_admin | password_reset
+  subjectAr String
+  subjectEn String
+  bodyHtml  String
+  enabled   Boolean  @default(true)
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+// Outbound email delivery log (never stores credentials).
+model EmailDelivery {
+  id          String   @id @default(cuid())
+  templateKey String
+  toEmail     String
+  subject     String
+  status      String   @default("PENDING") // SENT | PENDING | FAILED
+  error       String?
+  relatedType String?
+  relatedId   String?
+  createdAt   DateTime @default(now())
+  @@index([createdAt])
 }
