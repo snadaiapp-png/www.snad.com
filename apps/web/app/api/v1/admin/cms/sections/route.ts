@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
+import { stripTags } from '@/lib/rich-text';
 
 const createSchema = z.object({
   pageId: z.string().min(6),
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
     const max = await prisma.cmsSection.aggregate({ where: { pageId }, _max: { position: true } });
     const created = await prisma.cmsSection.create({
       data: {
-        pageId, type, titleAr: titleAr ?? null, titleEn: titleEn ?? null,
+        pageId, type, titleAr: titleAr != null ? stripTags(titleAr).slice(0, 200) : null, titleEn: titleEn != null ? stripTags(titleEn).slice(0, 200) : null,
         position: (max._max.position ?? -1) + 1,
         bodyAr: '', bodyEn: '', data: JSON.stringify(sectionSkeleton(type)),
       },

@@ -13,6 +13,14 @@ async function isHttpsRequest(): Promise<boolean> {
   const proto = (h.get('x-forwarded-proto') ?? '').split(',')[0].trim().toLowerCase();
   if (proto === 'https') return true;
   if (h.get('x-forwarded-ssl') === 'on') return true;
+  // Hardening: production deployments behind a TLS-terminating proxy that does
+  // not forward x-forwarded-proto (e.g. ZCode Sites serves HTTPS but hands the
+  // app plain HTTP). Any non-localhost host in production is public HTTPS, so
+  // the session cookie must be marked Secure.
+  if (process.env.NODE_ENV === 'production') {
+    const host = (h.get('x-forwarded-host') ?? h.get('host') ?? '').split(',')[0].trim().toLowerCase();
+    if (host && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|::1|.*\.local)(:\d+)?$/.test(host)) return true;
+  }
   return false;
 }
 
