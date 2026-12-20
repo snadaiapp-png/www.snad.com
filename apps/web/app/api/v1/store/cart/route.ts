@@ -2,40 +2,95 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
-import { getCartKey, setCartKey } from '@/lib/store/cart';
+import { getCartKey } from '@/lib/store/cart';
+import { resolveProductPrice, computeTotals, evaluateCoupon } from '@/lib/commerce/pricing-engine';
+import { convertFromSAR, listCurrencies } from '@/lib/commerce/currency-engine';
+import { track, getTrackKey } from '@/lib/commerce/tracking';
 
-async function tenantBySlug(slug: string) {
-  return prisma.tenant.findUnique({ where: { slug } });
+/** Ensure a Cart header row exists for the anonymous cart key. */
+async function ensureCart(cartKey: string, tenantId: string) {
+  let cart = await prisma.cart.findUnique({ where: { cartKey } });
+  if (!cart) cart = await prisma.cart.create({ data: { cartKey, tenantId } });
+  return cart;
 }
 
-async function cartItems(cartKey: string) {
+async function cartView(cartKey: string, displayCurrency: string, currencyRows?: Awaited<ReturnType<typeof listCurrencies>>) {
+  const currencyList = currencyRows ?? await listCurrencies();
+  const cart = await prisma.cart.findUnique({ where: { cartKey } });
   const rows = await prisma.cartItem.findMany({
     where: { cartKey },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, qty: true, productId: true, product: { select: { id: true, sku: true, nameAr: true, nameEn: true, price: true, stock: true, status: true } } },
+    include: {
+      product: { include: { category: { select: { nameAr: true, nameEn: true } }, images: { orderBy: { position: 'asc' } } } },
+      trainingOption: true,
+    },
   });
-  return rows.filter((r) => r.product.status === 'ACTIVE');
+  const items = [];
+  const lines: { unitPrice: number; qty: number; vatRate: number; trainingPrice: number }[] = [];
+  for (const r of rows) {
+    if (r.product.status !== 'ACTIVE') continue;
+    const price = await resolveProductPrice(r.product);
+    lines.push({ unitPrice: price.effectivePrice, qty: r.qty, vatRate: r.product.vatRate, trainingPrice: r.trainingOption?.price ?? 0 });
+    items.push({
+      id: r.id, productId: r.product.id, slug: r.product.slug, sku: r.product.sku,
+      nameAr: r.product.nameAr, nameEn: r.product.nameEn,
+      image: r.product.images.find((i) => i.isMain)?.url ?? r.product.images[0]?.url ?? null,
+      qty: r.qty, stock: r.product.stock, availability: r.product.availability,
+      quoteOnly: r.product.quoteOnly, productType: r.product.productType, weightKg: r.product.weightKg,
+      unitPriceSAR: price.effectivePrice, basePriceSAR: price.basePrice,
+      savingsSAR: price.savings, offerEndsAt: price.offerEndsAt,
+      vatRate: r.product.vatRate,
+      options: r.options ? JSON.parse(r.options) : null,
+      training: r.trainingOption ? { id: r.trainingOption.id, nameAr: r.trainingOption.nameAr, nameEn: r.trainingOption.nameEn, price: r.trainingOption.price, deliveryMethod: r.trainingOption.deliveryMethod, durationHours: r.trainingOption.durationHours } : null,
+    });
+  }
+  let coupon = null;
+  let discount = 0;
+  const cartRow = await prisma.cart.findUnique({ where: { cartKey } });
+  if (cartRow?.couponCode) {
+    const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
+    const evalRes = await evaluateCoupon(cartRow.tenantId, cartRow.couponCode, subtotal);
+    if (evalRes.ok) { coupon = { code: evalRes.code, type: evalRes.type, value: evalRes.value }; discount = evalRes.discount; }
+  }
+  const totals = computeTotals(lines, discount, 0);
+  const cur = currencyList.find((c) => c.code === displayCurrency) ?? currencyList[0];
+  return {
+    items,
+    coupon,
+    totalsSAR: totals,
+    display: {
+      currency: cur.code, symbol: cur.symbol,
+      subtotal: convertFromSAR(totals.subtotal, cur), discount: convertFromSAR(totals.discount, cur),
+      training: convertFromSAR(totals.trainingCost, cur), vat: convertFromSAR(totals.vat, cur),
+      total: convertFromSAR(totals.total, cur),
+      rateNote: cur.isBase ? null : `MANUAL rate — 1 ${cur.code} = ${cur.rateToBase} SAR`,
+    },
+    settlementCurrency: 'SAR',
+    serverTime: new Date().toISOString(),
+    status: cartRow?.status ?? 'ACTIVE',
+    note: cartRow?.note ?? null,
+  };
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const slug = new URL(req.url).searchParams.get('slug') ?? '';
-    const tenant = await tenantBySlug(slug);
+    const url = new URL(req.url);
+    const slug = url.searchParams.get('slug') ?? '';
+    const tenant = await prisma.tenant.findUnique({ where: { slug } });
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
-    const items = await cartItems(cartKey);
-    const subtotal = items.reduce((s, i) => s + i.product.price * i.qty, 0);
-    const tax = Math.round(subtotal * tenant.taxRate * 100) / 100;
-    return ok({ items, subtotal, tax, total: subtotal + tax, currency: tenant.currency });
-  } catch (e) {
-    return handleApiError(e);
-  }
+    await ensureCart(cartKey, tenant.id);
+    const displayCurrency = url.searchParams.get('currency') ?? 'SAR';
+    return ok(await cartView(cartKey, displayCurrency));
+  } catch (e) { return handleApiError(e); }
 }
 
 const addSchema = z.object({
   slug: z.string().min(1),
   productId: z.string().min(1),
-  qty: z.number().int().min(1).max(100).default(1),
+  qty: z.number().int().min(1).max(999).default(1),
+  trainingOptionId: z.string().optional().nullable(),
+  options: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -43,67 +98,96 @@ export async function POST(req: NextRequest) {
     const parsed = await parseBody(req, addSchema);
     if ('response' in parsed) return parsed.response;
     const { slug, productId } = parsed.data;
-    const qty = parsed.data.qty ?? 1;
-    const tenant = await tenantBySlug(slug);
+    const tenant = await prisma.tenant.findUnique({ where: { slug } });
     if (!tenant || tenant.status !== 'ACTIVE' || !tenant.storefrontEnabled) return fail(404, 'STORE_NOT_AVAILABLE');
-
     const product = await prisma.product.findFirst({ where: { id: productId, tenantId: tenant.id, status: 'ACTIVE' } });
     if (!product) return fail(404, 'PRODUCT_NOT_FOUND');
-    if (product.stock < qty) return fail(422, 'STOCK_INSUFFICIENT', { available: product.stock });
-
-    const cartKey = await getCartKey(slug);
-    const existing = await prisma.cartItem.findFirst({ where: { cartKey, productId } });
-    const newQty = Math.min(product.stock, (existing?.qty ?? 0) + qty);
-    if (existing) {
-      await prisma.cartItem.update({ where: { id: existing.id }, data: { qty: newQty } });
-    } else {
-      await prisma.cartItem.create({ data: { cartKey, tenantId: tenant.id, productId, qty: newQty } });
-      await setCartKey(slug, cartKey);
+    if (product.availability === 'DISCONTINUED') return fail(422, 'PRODUCT_UNAVAILABLE');
+    const qty = parsed.data.qty;
+    if (product.productType === 'HARDWARE' && product.stock < qty) return fail(422, 'STOCK_INSUFFICIENT', { available: product.stock });
+    if (parsed.data.trainingOptionId) {
+      const t = await prisma.trainingOption.findFirst({ where: { id: parsed.data.trainingOptionId, tenantId: tenant.id, active: true, OR: [{ productId: product.id }, { productId: null }] } });
+      if (!t) return fail(422, 'TRAINING_OPTION_INVALID');
     }
-    return ok({ added: true, qty: newQty }, 201);
-  } catch (e) {
-    return handleApiError(e);
-  }
+    const cartKey = await getCartKey(slug);
+    const cart = await ensureCart(cartKey, tenant.id);
+    const existing = await prisma.cartItem.findFirst({ where: { cartKey, productId, trainingOptionId: parsed.data.trainingOptionId ?? null } });
+    if (existing) {
+      const newQty = existing.qty + qty;
+      if (product.productType === 'HARDWARE' && newQty > product.stock) return fail(422, 'STOCK_INSUFFICIENT', { available: product.stock });
+      await prisma.cartItem.update({ where: { id: existing.id }, data: { qty: newQty, options: parsed.data.options ? JSON.stringify(parsed.data.options) : existing.options } });
+    } else {
+      await prisma.cartItem.create({
+        data: { cartKey, cartId: cart.id, tenantId: tenant.id, productId, qty, trainingOptionId: parsed.data.trainingOptionId ?? null, options: parsed.data.options ? JSON.stringify(parsed.data.options) : null },
+      });
+    }
+    await prisma.cart.update({ where: { id: cart.id }, data: { lastActivityAt: new Date(), status: 'ACTIVE' } });
+    const sessionKey = await getTrackKey();
+    await track(tenant.id, 'add_to_cart', { sessionKey, productId });
+    return ok(await cartView(cartKey, 'SAR'), 201);
+  } catch (e) { return handleApiError(e); }
 }
 
-const updateSchema = z.object({
+const patchSchema = z.object({
   slug: z.string().min(1),
   itemId: z.string().min(1),
-  qty: z.number().int().min(0).max(100),
+  qty: z.number().int().min(0).max(999).optional(),
+  trainingOptionId: z.string().optional().nullable(),
+  note: z.string().max(500).optional(),
 });
 
 export async function PATCH(req: NextRequest) {
   try {
-    const parsed = await parseBody(req, updateSchema);
+    const parsed = await parseBody(req, patchSchema);
     if ('response' in parsed) return parsed.response;
     const { slug, itemId } = parsed.data;
-    const qty = parsed.data.qty ?? 0;
+    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    if (!tenant) return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     const item = await prisma.cartItem.findFirst({ where: { id: itemId, cartKey } });
     if (!item) return fail(404, 'NOT_FOUND');
-    if (qty === 0) {
-      await prisma.cartItem.delete({ where: { id: itemId } });
-      return ok({ removed: true });
+    if (parsed.data.qty !== undefined) {
+      if (parsed.data.qty === 0) {
+        await prisma.cartItem.delete({ where: { id: itemId } });
+        const sessionKey = await getTrackKey();
+        await track(tenant.id, 'remove_from_cart', { sessionKey, productId: item.productId });
+      } else {
+        const product = await prisma.product.findUnique({ where: { id: item.productId } });
+        if (product && product.productType === 'HARDWARE' && parsed.data.qty > product.stock) return fail(422, 'STOCK_INSUFFICIENT', { available: product.stock });
+        await prisma.cartItem.update({ where: { id: itemId }, data: { qty: parsed.data.qty } });
+      }
     }
-    const product = await prisma.product.findUnique({ where: { id: item.productId } });
-    if (product && qty > product.stock) return fail(422, 'STOCK_INSUFFICIENT', { available: product.stock });
-    const updated = await prisma.cartItem.update({ where: { id: itemId }, data: { qty } });
-    return ok(updated);
-  } catch (e) {
-    return handleApiError(e);
-  }
+    if (parsed.data.trainingOptionId !== undefined) {
+      if (parsed.data.trainingOptionId) {
+        const t = await prisma.trainingOption.findFirst({ where: { id: parsed.data.trainingOptionId, tenantId: tenant.id, active: true } });
+        if (!t) return fail(422, 'TRAINING_OPTION_INVALID');
+        const sessionKey = await getTrackKey();
+        await track(tenant.id, 'training_selected', { sessionKey, productId: item.productId, meta: { trainingOptionId: t.id } });
+      }
+      await prisma.cartItem.update({ where: { id: itemId }, data: { trainingOptionId: parsed.data.trainingOptionId || null } });
+    }
+    if (parsed.data.note !== undefined) {
+      const cart = await ensureCart(cartKey, tenant.id);
+      await prisma.cart.update({ where: { id: cart.id }, data: { note: parsed.data.note.slice(0, 500) || null } });
+    }
+    await prisma.cart.updateMany({ where: { cartKey }, data: { lastActivityAt: new Date() } });
+    return ok(await cartView(cartKey, 'SAR'));
+  } catch (e) { return handleApiError(e); }
 }
 
 export async function DELETE(req: NextRequest) {
   try {
-    const slug = new URL(req.url).searchParams.get('slug') ?? '';
-    const itemId = new URL(req.url).searchParams.get('itemId') ?? '';
+    const url = new URL(req.url);
+    const slug = url.searchParams.get('slug') ?? '';
+    const itemId = url.searchParams.get('itemId') ?? '';
+    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    if (!tenant) return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     const item = await prisma.cartItem.findFirst({ where: { id: itemId, cartKey } });
     if (!item) return fail(404, 'NOT_FOUND');
     await prisma.cartItem.delete({ where: { id: itemId } });
-    return ok({ removed: true });
-  } catch (e) {
-    return handleApiError(e);
-  }
+    const sessionKey = await getTrackKey();
+    await track(tenant.id, 'remove_from_cart', { sessionKey, productId: item.productId });
+    return ok(await cartView(cartKey, 'SAR'));
+  } catch (e) { return handleApiError(e); }
 }

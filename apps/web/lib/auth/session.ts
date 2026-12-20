@@ -116,6 +116,23 @@ export function clientIp(req: Request): string {
   return req.headers.get('x-real-ip') ?? '127.0.0.1';
 }
 
+/**
+ * Resolve the store (tenant) an admin API call operates on.
+ * Tenant users are locked to their own tenant (isolation); platform admins
+ * (tenantId null) operate on the platform storefront tenant (snad-demo) or an
+ * explicit ?tenantId — cross-tenant data is never silently exposed.
+ */
+export async function resolveStoreTenantId(user: SessionUser, url?: URL): Promise<string> {
+  if (user.tenantId) return user.tenantId;
+  const explicit = url?.searchParams.get('tenantId');
+  if (explicit) {
+    const t = await prisma.tenant.findUnique({ where: { id: explicit } });
+    if (t) return t.id;
+  }
+  const store = await prisma.tenant.findFirst({ where: { slug: 'snad-demo' } });
+  return store?.id ?? '';
+}
+
 /** Page-level gate for the Admin Control Center (server components). */
 export async function requirePagePermission(permission: Permission): Promise<SessionUser> {
   const user = await requirePermission(permission);
