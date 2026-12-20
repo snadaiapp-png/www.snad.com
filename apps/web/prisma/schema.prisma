@@ -1,0 +1,353 @@
+// SANAD Intelligent Commerce Platform — Data Model v2.0
+// Development database: local SQLite (dev/test only — never production).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Identity & Tenancy ----------
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      String   @default("GROWTH") // STARTER | GROWTH | SCALE
+  status    String   @default("ACTIVE") // ACTIVE | SUSPENDED
+  currency  String   @default("SAR")
+  taxRate   Float    @default(0.15)
+  locale    String   @default("ar")
+  storefrontEnabled Boolean @default(true)
+  storeNameAr String @default("متجر SANAD")
+  storeNameEn String @default("SANAD Store")
+  createdAt DateTime @default(now())
+  users          User[]
+  customers      Customer[]
+  categories     Category[]
+  products       Product[]
+  orders         Order[]
+  quotations     Quotation[]
+  invoices       Invoice[]
+  leads          Lead[]
+  opportunities  Opportunity[]
+  tickets        Ticket[]
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+  integrations   Integration[]
+  integrationEvents IntegrationEvent[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("SALES") // OWNER | MANAGER | SALES | SUPPORT | PLATFORM_ADMIN
+  status       String   @default("ACTIVE") // ACTIVE | SUSPENDED
+  locale       String   @default("ar")
+  phone        String?
+  createdAt    DateTime @default(now())
+  tenant       Tenant?  @relation(fields: [tenantId], references: [id])
+  sessions     Session[]
+  assignedTickets Ticket[] @relation("Assignee")
+  sentReplies     TicketReply[]
+  auditLogs       AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid()) // random token
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+// ---------- Commerce ----------
+
+model Customer {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String?
+  phone     String?
+  city      String?
+  status    String   @default("ACTIVE") // ACTIVE | VIP | INACTIVE
+  notes     String?
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  orders    Order[]
+  quotations Quotation[]
+  invoices  Invoice[]
+  tickets   Ticket[]
+  opportunities Opportunity[]
+  @@index([tenantId])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  tenantId  String
+  nameAr    String
+  nameEn    String
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  products  Product[]
+  @@index([tenantId])
+}
+
+model Product {
+  id            String   @id @default(cuid())
+  tenantId      String
+  categoryId    String?
+  sku           String
+  nameAr        String
+  nameEn        String
+  descriptionAr String?
+  descriptionEn String?
+  price         Float
+  cost          Float    @default(0)
+  stock         Int      @default(0)
+  status        String   @default("ACTIVE") // ACTIVE | DRAFT | ARCHIVED
+  createdAt     DateTime @default(now())
+  tenant        Tenant      @relation(fields: [tenantId], references: [id])
+  category      Category?   @relation(fields: [categoryId], references: [id])
+  orderItems    OrderItem[]
+  quotationItems QuotationItem[]
+  cartItems     CartItem[]
+  @@index([tenantId])
+  @@unique([tenantId, sku])
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartKey   String   // anonymous storefront session key (cookie)
+  tenantId  String
+  productId String
+  qty       Int      @default(1)
+  createdAt DateTime @default(now())
+  product   Product  @relation(fields: [productId], references: [id])
+  @@index([cartKey])
+}
+
+model Order {
+  id         String   @id @default(cuid())
+  tenantId   String
+  customerId String?
+  orderNo    String
+  status     String   @default("NEW") // NEW | CONFIRMED | SHIPPED | DELIVERED | CANCELLED
+  channel    String   @default("STORE") // STORE | CRM
+  paymentMethod String @default("COD") // COD | BANK_TRANSFER  — PAYMENTS=OFF: no card processing
+  subtotal   Float    @default(0)
+  tax        Float    @default(0)
+  total      Float    @default(0)
+  note       String?
+  createdAt  DateTime @default(now())
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  items      OrderItem[]
+  invoices   Invoice[]
+  @@index([tenantId])
+  @@unique([tenantId, orderNo])
+}
+
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  productId String
+  qty       Int
+  unitPrice Float
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
+  @@index([orderId])
+}
+
+// ---------- Sales pipeline ----------
+
+model Quotation {
+  id         String   @id @default(cuid())
+  tenantId   String
+  quoteNo    String
+  customerId String?
+  leadId     String?
+  opportunityId String?
+  status     String   @default("DRAFT") // DRAFT | SENT | ACCEPTED | REJECTED
+  subtotal   Float    @default(0)
+  tax        Float    @default(0)
+  total      Float    @default(0)
+  validUntil DateTime?
+  createdAt  DateTime @default(now())
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  customer   Customer?   @relation(fields: [customerId], references: [id])
+  lead       Lead?       @relation(fields: [leadId], references: [id])
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id])
+  items      QuotationItem[]
+  invoices   Invoice[]
+  @@index([tenantId])
+  @@unique([tenantId, quoteNo])
+}
+
+model QuotationItem {
+  id          String @id @default(cuid())
+  quotationId String
+  productId   String
+  qty         Int
+  unitPrice   Float
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  product     Product   @relation(fields: [productId], references: [id])
+  @@index([quotationId])
+}
+
+model Invoice {
+  id          String   @id @default(cuid())
+  tenantId    String
+  invoiceNo   String
+  orderId     String?
+  quotationId String?
+  customerId  String?
+  status      String   @default("UNPAID") // UNPAID | PAID | OVERDUE | VOID
+  total       Float    @default(0)
+  dueDate     DateTime?
+  createdAt   DateTime @default(now())
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  order       Order?      @relation(fields: [orderId], references: [id])
+  quotation   Quotation?  @relation(fields: [quotationId], references: [id])
+  customer    Customer?   @relation(fields: [customerId], references: [id])
+  @@index([tenantId])
+  @@unique([tenantId, invoiceNo])
+}
+
+// ---------- CRM ----------
+
+model Lead {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String?
+  phone     String?
+  source    String   @default("WEBSITE") // WEBSITE | REFERRAL | CAMPAIGN | WALK_IN | MARKETPLACE
+  status    String   @default("NEW") // NEW | CONTACTED | QUALIFIED | CONVERTED | LOST
+  score     Int      @default(0)
+  notes     String?
+  lastTouch DateTime?
+  createdAt DateTime @default(now())
+  tenant    Tenant       @relation(fields: [tenantId], references: [id])
+  opportunities Opportunity[]
+  quotations    Quotation[]
+  @@index([tenantId])
+}
+
+model Opportunity {
+  id          String   @id @default(cuid())
+  tenantId    String
+  leadId      String?
+  customerId  String?
+  title       String
+  stage       String   @default("NEW") // NEW | DISCOVERY | PROPOSAL | NEGOTIATION | WON | LOST
+  value       Float    @default(0)
+  probability Int      @default(30) // 0..100
+  expectedClose DateTime?
+  createdAt   DateTime @default(now())
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  lead        Lead?       @relation(fields: [leadId], references: [id])
+  customer    Customer?   @relation(fields: [customerId], references: [id])
+  quotations  Quotation[]
+  @@index([tenantId])
+}
+
+// ---------- Support ----------
+
+model Ticket {
+  id        String   @id @default(cuid())
+  tenantId  String
+  ticketNo  String
+  customerId String?
+  subject   String
+  body      String
+  priority  String   @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
+  status    String   @default("OPEN") // OPEN | PENDING | RESOLVED | CLOSED
+  assigneeId String?
+  createdAt DateTime @default(now())
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+  customer  Customer? @relation(fields: [customerId], references: [id])
+  assignee  User?     @relation("Assignee", fields: [assigneeId], references: [id])
+  replies   TicketReply[]
+  @@index([tenantId])
+  @@unique([tenantId, ticketNo])
+}
+
+model TicketReply {
+  id       String   @id @default(cuid())
+  ticketId String
+  authorId String?
+  body     String
+  createdAt DateTime @default(now())
+  ticket   Ticket     @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author   User?      @relation(fields: [authorId], references: [id])
+  @@index([ticketId])
+}
+
+// ---------- Platform services ----------
+
+model Notification {
+  id        String   @id @default(cuid())
+  tenantId  String
+  type      String   // ORDER | LEAD | TICKET | INVOICE | SYSTEM
+  titleAr   String
+  titleEn   String
+  bodyAr    String
+  bodyEn    String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  @@index([tenantId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  userId    String?
+  action    String   // LOGIN | LOGOUT | CREATE | UPDATE | DELETE | STATUS_CHANGE | SECURITY
+  entity    String
+  entityId  String?
+  meta      String?  // JSON string
+  ip        String?
+  createdAt DateTime @default(now())
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id])
+  user      User?    @relation(fields: [userId], references: [id])
+  @@index([tenantId])
+}
+
+model Integration {
+  id        String   @id @default(cuid())
+  tenantId  String
+  key       String   // whatsapp | zatca | shipping | analytics | crm_sync | webhooks
+  category  String   @default("OTHER") // PAYMENTS_RELATED | TAX | MESSAGING | SHIPPING | ANALYTICS | OTHER
+  nameAr    String
+  nameEn    String
+  descAr    String
+  descEn    String
+  enabled   Boolean  @default(false)
+  config    String?  // JSON
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  events    IntegrationEvent[]
+  @@unique([tenantId, key])
+}
+
+model IntegrationEvent {
+  id         String   @id @default(cuid())
+  tenantId   String
+  integrationId String
+  message    String
+  direction  String   @default("OUT") // OUT | IN
+  createdAt  DateTime @default(now())
+  tenant     Tenant     @relation(fields: [tenantId], references: [id])
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  @@index([tenantId])
+}
