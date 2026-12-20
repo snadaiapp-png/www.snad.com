@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="قارئ باركود لاسلكي — التفاصيل">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0369a1"/><stop offset="1" stop-color="#0c4a6e"/></linearGradient></defs>
+<rect width="800" height="600" fill="url(#bg)"/>
+<circle cx="640" cy="120" r="140" fill="#ffffff" opacity="0.06"/>
+<g transform="translate(270 160)"><rect x="0" y="60" width="150" height="260" rx="40" fill="#0b1220"/><rect x="30" y="90" width="90" height="90" rx="18" fill="#1e293b"/><rect x="48" y="108" width="54" height="54" rx="10" fill="#38bdf8"/><rect x="40" y="220" width="70" height="16" rx="8" fill="#334155"/><path d="M 300 90 L 380 130 L 340 220" stroke="#38bdf8" stroke-width="6" fill="none" stroke-dasharray="14 10"/></g>
+<text x="400" y="520" text-anchor="middle" font-family="Segoe UI, Tahoma, sans-serif" font-size="30" font-weight="700" fill="#ffffff">قارئ باركود لاسلكي — التفاصيل</text>
+</svg>

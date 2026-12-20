@@ -13,7 +13,7 @@ export const metadata = { title: 'Admin Control Center' };
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
   if (!user) redirect('/login?next=/admin');
-  if (user.role !== 'PLATFORM_ADMIN' && user.role !== 'SITE_EDITOR') redirect('/dashboard');
+  if (user.role !== 'PLATFORM_ADMIN' && user.role !== 'SITE_EDITOR' && user.role !== 'STORE_MANAGER') redirect('/dashboard');
 
   const perms = permissionsFor(user.role);
   const has = (p: string) => perms.includes(p as never);
@@ -30,11 +30,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     users: has('admin.platform'),
     roles: has('roles.view'),
     audit: has('audit.view'),
+    store: has('store.read'),
   };
 
   const { d, locale } = await getDict();
   const branding = await getBrandingAssets();
-  const roleLabel = user.role === 'PLATFORM_ADMIN' ? ROLE_LABELS.PLATFORM_ADMIN[locale === 'en' ? 'en' : 'ar'] : ROLE_LABELS.SITE_EDITOR[locale === 'en' ? 'en' : 'ar'];
+  const roleLabel = user.role === 'PLATFORM_ADMIN' ? ROLE_LABELS.PLATFORM_ADMIN[locale === 'en' ? 'en' : 'ar']
+    : user.role === 'STORE_MANAGER' ? ROLE_LABELS.STORE_MANAGER[locale === 'en' ? 'en' : 'ar']
+    : ROLE_LABELS.SITE_EDITOR[locale === 'en' ? 'en' : 'ar'];
 
   return (
     <AdminShell

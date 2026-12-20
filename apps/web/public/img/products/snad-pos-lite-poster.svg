@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e7490"/><stop offset="1" stop-color="#164e63"/></linearGradient></defs>
+<rect width="1280" height="720" fill="url(#bg)"/>
+<circle cx="1100" cy="120" r="180" fill="#ffffff" opacity="0.05"/>
+<circle cx="200" cy="600" r="220" fill="#000000" opacity="0.15"/>
+<circle cx="640" cy="330" r="86" fill="#ffffff" opacity="0.92"/>
+<path d="M 615 290 L 615 370 L 685 330 z" fill="#0e7490"/>
+<text x="640" y="510" text-anchor="middle" font-family="Segoe UI, Tahoma, sans-serif" font-size="42" font-weight="800" fill="#ffffff">نقطة بيع SNAD Lite — فيديو تعريفي</text>
+<text x="640" y="560" text-anchor="middle" font-family="Segoe UI, Tahoma, sans-serif" font-size="20" fill="#ffffff" opacity="0.75">اضغط للتشغيل — الصوت غير مفعّل تلقائيًا</text>
+</svg>

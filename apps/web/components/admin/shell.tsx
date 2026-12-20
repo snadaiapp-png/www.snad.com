@@ -12,7 +12,7 @@ import LocaleSwitcherClient from '@/components/ui/locale-switcher';
 export type AdminNavPermissions = {
   content: boolean; media: boolean; branding: boolean; pricing: boolean;
   contacts: boolean; email: boolean; social: boolean; seo: boolean;
-  platform: boolean; users: boolean; roles: boolean; audit: boolean;
+  platform: boolean; users: boolean; roles: boolean; audit: boolean; store: boolean;
 };
 
 type Props = {
@@ -35,6 +35,7 @@ const ICONS: Record<string, string> = {
   users: 'M16 21v-2a4 4 0 00-8 0v2M12 11a4 4 0 100-8 4 4 0 000 8zM22 21v-2a4 4 0 00-3-3.87M6 11a4 4 0 100-8',
   roles: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4',
   audit: 'M12 8v5l3 3M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+  store: 'M4 7h16l-1.5-4h-13zM4 7v13h16V7M9 11v5M15 11v5',
 };
 
 function NavIcon({ name }: { name: string }) {
@@ -64,6 +65,12 @@ export default function AdminShell({ d, locale, adminName, adminEmail, role, per
         { href: '/admin/settings/branding', label: ac.navBranding, icon: 'branding', show: perms.branding },
         { href: '/admin/settings/contact', label: ac.navContactSettings, icon: 'tenants', show: perms.branding || perms.platform },
         { href: '/admin/seo', label: ac.navSeo, icon: 'seo', show: perms.seo },
+      ],
+    },
+    {
+      label: rtl ? 'المتجر' : 'Store',
+      items: [
+        { href: '/admin/store', label: rtl ? 'مركز إدارة المتجر' : 'Store Control Center', icon: 'store', show: perms.store },
       ],
     },
     {

@@ -1,37 +1,51 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { ok, fail, handleApiError } from '@/lib/api/http';
+import { searchCatalog, slugify } from '@/lib/commerce/search';
+import { track, getTrackKey } from '@/lib/commerce/tracking';
 
-// Public storefront catalog — active products of a tenant by public slug only.
+// Public storefront catalog — filters/sort/pagination computed server-side on
+// server-resolved prices. Records search events (journey tracking §27).
 export async function GET(req: NextRequest) {
   try {
-    const slug = new URL(req.url).searchParams.get('slug') ?? '';
-    const q = new URL(req.url).searchParams.get('q')?.trim() ?? '';
-    const category = new URL(req.url).searchParams.get('category') ?? '';
-    if (!slug) return fail(422, 'SLUG_REQUIRED');
-
+    const url = new URL(req.url);
+    const slug = url.searchParams.get('slug') ?? '';
     const tenant = await prisma.tenant.findUnique({ where: { slug } });
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     if (!tenant.storefrontEnabled) return ok({ storeClosed: true, storeNameAr: tenant.storeNameAr, storeNameEn: tenant.storeNameEn });
 
-    const where = {
-      tenantId: tenant.id, status: 'ACTIVE',
-      ...(q ? { OR: [{ nameAr: { contains: q } }, { nameEn: { contains: q } }, { sku: { contains: q } }] } : {}),
-      ...(category ? { categoryId: category } : {}),
-    };
-    const [products, categories] = await Promise.all([
-      prisma.product.findMany({
-        where, orderBy: { createdAt: 'asc' },
-        select: {
-          id: true, sku: true, nameAr: true, nameEn: true, descriptionAr: true, descriptionEn: true,
-          price: true, stock: true, category: { select: { id: true, nameAr: true, nameEn: true } },
-        },
-      }),
-      prisma.category.findMany({ where: { tenantId: tenant.id }, select: { id: true, nameAr: true, nameEn: true } }),
+    const q = url.searchParams.get('q')?.trim() ?? '';
+    const result = await searchCatalog(tenant.id, {
+      q: q || undefined,
+      categorySlug: url.searchParams.get('category') || undefined,
+      collectionSlug: url.searchParams.get('collection') || undefined,
+      minPrice: url.searchParams.get('minPrice') ? Number(url.searchParams.get('minPrice')) : undefined,
+      maxPrice: url.searchParams.get('maxPrice') ? Number(url.searchParams.get('maxPrice')) : undefined,
+      onlyOffers: url.searchParams.get('offers') === '1',
+      availability: url.searchParams.get('availability') || undefined,
+      productType: url.searchParams.get('type') || undefined,
+      minRating: url.searchParams.get('minRating') ? Number(url.searchParams.get('minRating')) : undefined,
+      sort: (url.searchParams.get('sort') as 'featured' | 'price_asc' | 'price_desc' | 'newest' | 'rating' | null) ?? undefined,
+      page: Number(url.searchParams.get('page') ?? '1') || 1,
+      pageSize: Number(url.searchParams.get('pageSize') ?? '12') || 12,
+    });
+
+    const [categories, collections] = await Promise.all([
+      prisma.category.findMany({ where: { tenantId: tenant.id, products: { some: { status: 'ACTIVE' } } }, select: { id: true, nameAr: true, nameEn: true } }),
+      prisma.collection.findMany({ where: { tenantId: tenant.id, status: 'PUBLISHED' }, select: { id: true, slug: true, nameAr: true, nameEn: true }, orderBy: { position: 'asc' } }),
     ]);
+
+    // Journey: search terms (zero-result searches recorded too — feeds §30)
+    if (q) {
+      const sessionKey = await getTrackKey();
+      await track(tenant.id, result.total === 0 ? 'search_zero' : 'search', { sessionKey, meta: { q: q.slice(0, 80) } });
+    }
+
     return ok({
-      store: { nameAr: tenant.storeNameAr, nameEn: tenant.storeNameEn, currency: tenant.currency, taxRate: tenant.taxRate, slug: tenant.slug },
-      categories, products,
+      store: { nameAr: tenant.storeNameAr, nameEn: tenant.storeNameEn, currency: 'SAR', taxRate: tenant.taxRate, slug: tenant.slug },
+      categories: categories.map((c) => ({ ...c, slug: slugify(c.nameEn) })),
+      collections,
+      ...result,
     });
   } catch (e) {
     return handleApiError(e);

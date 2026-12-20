@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600" role="img" aria-label="اشتراك سحابي شهري — التفاصيل">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient></defs>
+<rect width="800" height="600" fill="url(#bg)"/>
+<g transform="translate(250 170)" fill="#ffffff" opacity="0.95">
+  <path d="M90 130 a55 55 0 0 1 8 -109 a70 70 0 0 1 130 -20 a60 60 0 0 1 22 129 z"/>
+</g>
+<g stroke="#bfdbfe" stroke-width="8" stroke-linecap="round" opacity="0.9">
+  <line x1="400" y1="330" x2="400" y2="430"/><line x1="340" y1="370" x2="310" y2="430"/><line x1="460" y1="370" x2="490" y2="430"/>
+</g>
+<rect x="300" y="430" width="200" height="46" rx="14" fill="#0b1220"/><text x="400" y="461" text-anchor="middle" font-size="22" fill="#93c5fd" font-family="monospace">99.9% SLA</text>
+<text x="400" y="530" text-anchor="middle" font-family="Segoe UI, Tahoma, sans-serif" font-size="30" font-weight="700" fill="#ffffff">اشتراك سحابي شهري — التفاصيل</text>
+</svg>

@@ -62,7 +62,8 @@ export async function POST(req: NextRequest) {
     if (dupe) return fail(409, 'SKU_TAKEN');
     const product = await prisma.product.create({
       data: {
-        tenantId: user.tenantId!, sku: d.sku, nameAr: d.nameAr, nameEn: d.nameEn,
+        tenantId: user.tenantId!, sku: d.sku, slug: `${d.sku.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`,
+        nameAr: d.nameAr, nameEn: d.nameEn,
         descriptionAr: d.descriptionAr || null, descriptionEn: d.descriptionEn || null,
         categoryId: d.categoryId || null, price: d.price, cost: d.cost, stock: d.stock, status: d.status,
       },
