@@ -43,14 +43,20 @@ async function main() {
     data: { name: 'Najd Coffee Roasters', slug: 'najd', plan: 'STARTER', status: 'SUSPENDED', storeNameAr: 'نجد للقهوة', storeNameEn: 'Najd Coffee' }
   });
 
-  const users = await Promise.all([
+  // SECURITY GUARD — demo credentials are NEVER auto-created in non-development
+  // environments. The only Super Admin is bootstrapped from the secret store via
+  // scripts/bootstrap-admin.mjs (SANAD_INITIAL_ADMIN_*). SANAD_SEED_DEMO=1 can
+  // explicitly re-enable the demo accounts (e.g. a disposable staging seed).
+  const DEMO_CREDENTIALS = process.env.NODE_ENV !== 'production' || process.env.SANAD_SEED_DEMO === '1';
+  if (!DEMO_CREDENTIALS) console.log('[seed] production seed: demo credentials skipped (accounts only via bootstrap-admin)');
+  const users = DEMO_CREDENTIALS ? await Promise.all([
     prisma.user.create({ data: { tenantId: tenant.id, email: 'owner@snad.dev', passwordHash: hash('Owner#1234'), name: 'خالد العتيبي', role: 'OWNER', phone: '0555000001' } }),
     prisma.user.create({ data: { tenantId: tenant.id, email: 'manager@snad.dev', passwordHash: hash('Manager#1234'), name: 'نورة القحطاني', role: 'MANAGER', phone: '0555000002' } }),
     prisma.user.create({ data: { tenantId: tenant.id, email: 'sales@snad.dev', passwordHash: hash('Sales#1234'), name: 'سعود الدوسري', role: 'SALES', phone: '0555000003' } }),
     prisma.user.create({ data: { tenantId: tenant.id, email: 'support@snad.dev', passwordHash: hash('Support#1234'), name: 'ريم الشمري', role: 'SUPPORT', phone: '0555000004' } }),
     prisma.user.create({ data: { tenantId: null, email: 'admin@snad.dev', passwordHash: hash('Admin#1234'), name: 'مدير المنصة', role: 'PLATFORM_ADMIN' } }),
     prisma.user.create({ data: { tenantId: tenantB.id, email: 'owner@alofok.dev', passwordHash: hash('Owner#1234'), name: 'فهد الحربي', role: 'OWNER' } }),
-  ]);
+  ]) : [];
 
   const cats = await Promise.all([
     prisma.category.create({ data: { tenantId: tenant.id, nameAr: 'أجهزة نقاط البيع', nameEn: 'POS Hardware' } }),
@@ -178,13 +184,15 @@ async function main() {
   }
   await prisma.invoice.create({ data: { tenantId: tenant.id, invoiceNo: `INV-${invSeq++}`, customerId: customers[6].id, status: 'OVERDUE', total: 2315.5, dueDate: daysAgo(9) } });
 
-  // Tickets
+  // Tickets (rows referencing demo support users are part of the guarded block)
   let tno = 5010;
-  const t1 = await prisma.ticket.create({ data: { tenantId: tenant.id, ticketNo: `TK-${tno++}`, customerId: customers[0].id, subject: 'طابعة الفواتير لا تطبع من الفرع الثاني', body: 'بعد التحديث الأخير توقفت الطابعة عن العمل في فرع العليا.', priority: 'HIGH', status: 'OPEN', assigneeId: users[3].id, createdAt: daysAgo(2) } });
-  await prisma.ticketReply.create({ data: { ticketId: t1.id, authorId: users[3].id, body: 'شكرًا لتواصلكم، جارٍ فتح اتصال عن بعد اليوم لفحص الطابعة.', createdAt: daysAgo(1.8) } });
-  const t2 = await prisma.ticket.create({ data: { tenantId: tenant.id, ticketNo: `TK-${tno++}`, customerId: customers[2].id, subject: 'طلب تدريب فريق الكاشير', body: 'نرغب في جلسة تدريب بعدية للفريق الجديد.', priority: 'MEDIUM', status: 'PENDING', assigneeId: users[3].id, createdAt: daysAgo(4) } });
-  await prisma.ticketReply.create({ data: { ticketId: t2.id, authorId: users[2].id, body: 'تم إرسال جدول الجلسات المتاحة، بانتظار تأكيدكم.', createdAt: daysAgo(3.5) } });
-  await prisma.ticket.create({ data: { tenantId: tenant.id, ticketNo: `TK-${tno++}`, customerId: customers[5].id, subject: 'استفسار عن ربط واتساب', body: 'هل يمكن ربط رقم واتساب تجاري واحد لأكثر من فرع؟', priority: 'LOW', status: 'RESOLVED', assigneeId: users[3].id, createdAt: daysAgo(8) } });
+  if (DEMO_CREDENTIALS) {
+    const t1 = await prisma.ticket.create({ data: { tenantId: tenant.id, ticketNo: `TK-${tno++}`, customerId: customers[0].id, subject: 'طابعة الفواتير لا تطبع من الفرع الثاني', body: 'بعد التحديث الأخير توقفت الطابعة عن العمل في فرع العليا.', priority: 'HIGH', status: 'OPEN', assigneeId: users[3].id, createdAt: daysAgo(2) } });
+    await prisma.ticketReply.create({ data: { ticketId: t1.id, authorId: users[3].id, body: 'شكرًا لتواصلكم، جارٍ فتح اتصال عن بعد اليوم لفحص الطابعة.', createdAt: daysAgo(1.8) } });
+    const t2 = await prisma.ticket.create({ data: { tenantId: tenant.id, ticketNo: `TK-${tno++}`, customerId: customers[2].id, subject: 'طلب تدريب فريق الكاشير', body: 'نرغب في جلسة تدريب بعدية للفريق الجديد.', priority: 'MEDIUM', status: 'PENDING', assigneeId: users[3].id, createdAt: daysAgo(4) } });
+    await prisma.ticketReply.create({ data: { ticketId: t2.id, authorId: users[2].id, body: 'تم إرسال جدول الجلسات المتاحة، بانتظار تأكيدكم.', createdAt: daysAgo(3.5) } });
+    await prisma.ticket.create({ data: { tenantId: tenant.id, ticketNo: `TK-${tno++}`, customerId: customers[5].id, subject: 'استفسار عن ربط واتساب', body: 'هل يمكن ربط رقم واتساب تجاري واحد لأكثر من فرع؟', priority: 'LOW', status: 'RESOLVED', assigneeId: users[3].id, createdAt: daysAgo(8) } });
+  }
   await prisma.ticket.create({ data: { tenantId: tenant.id, ticketNo: `TK-${tno++}`, customerId: customers[8].id, subject: 'فاتورة INV-3091 تحتاج تعديل العنوان', body: 'العنوان الضريبي القديم ظهر في الفاتورة.', priority: 'URGENT', status: 'OPEN', createdAt: daysAgo(0.5) } });
 
   // Integrations (marketplace) for tenant
@@ -214,12 +222,14 @@ async function main() {
     notif('SYSTEM', 'تم تفعيل الشحن السعودي', 'SPL shipping enabled', 'تكامل الشحن أصبح يعمل على متجركم', 'Shipping integration is now live', '/integrations', 6, true),
   ].map(n => ({ ...n, tenantId: tenant.id })) });
 
-  // Audit baseline
-  await prisma.auditLog.createMany({ data: [
-    { tenantId: tenant.id, userId: users[0].id, action: 'SYSTEM', entity: 'Tenant', entityId: tenant.id, meta: JSON.stringify({ event: 'seed', env: 'development' }), ip: '127.0.0.1', createdAt: daysAgo(1) },
-    { tenantId: tenant.id, userId: users[0].id, action: 'UPDATE', entity: 'Integration', entityId: 'shipping_spl', meta: JSON.stringify({ enabled: true }), ip: '127.0.0.1', createdAt: daysAgo(6) },
-    { tenantId: tenant.id, userId: users[1].id, action: 'CREATE', entity: 'Product', entityId: 'SNAD-AI-EDGE', meta: JSON.stringify({ price: 5900 }), ip: '127.0.0.1', createdAt: daysAgo(9) },
-  ] });
+  // Audit baseline (references demo users — guarded with them)
+  if (DEMO_CREDENTIALS) {
+    await prisma.auditLog.createMany({ data: [
+      { tenantId: tenant.id, userId: users[0].id, action: 'SYSTEM', entity: 'Tenant', entityId: tenant.id, meta: JSON.stringify({ event: 'seed', env: 'development' }), ip: '127.0.0.1', createdAt: daysAgo(1) },
+      { tenantId: tenant.id, userId: users[0].id, action: 'UPDATE', entity: 'Integration', entityId: 'shipping_spl', meta: JSON.stringify({ enabled: true }), ip: '127.0.0.1', createdAt: daysAgo(6) },
+      { tenantId: tenant.id, userId: users[1].id, action: 'CREATE', entity: 'Product', entityId: 'SNAD-AI-EDGE', meta: JSON.stringify({ price: 5900 }), ip: '127.0.0.1', createdAt: daysAgo(9) },
+    ] });
+  }
 
   // Tenant B small data for isolation tests
   await prisma.customer.create({ data: { tenantId: tenantB.id, name: 'عميل الأفق التجريبي', email: 'c1@alofok.sa', phone: '0553330001', city: 'الرياض' } });
