@@ -1,2 +1,44 @@
-skills/
+# ===== Secrets & local artifacts — never commit =====
+.env
+.env.*
+!.env.example
+
+# ===== Dependencies / build outputs =====
 node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.turbo/
+.vercel/
+
+# ===== Logs & temp =====
+*.log
+npm-debug.log*
+nohup.out
+.DS_Store
+Thumbs.db
+
+# ===== Local databases (SQLite runtime) =====
+db/
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# ===== Test run artifacts =====
+test-results/
+playwright-report/
+e2e-evidence/
+
+# ===== ZCode workspace artifacts (not part of the project source) =====
+skills/
+download/
+upload/
+tool-results/
+/scripts/
+.zcode-site/
+.zcode-site.json
