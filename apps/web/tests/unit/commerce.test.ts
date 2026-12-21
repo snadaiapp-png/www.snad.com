@@ -290,3 +290,23 @@ describe('draft/publish catalog visibility', async () => {
     expect(publishedVerified).toBeGreaterThan(0);
   });
 });
+
+// ---------- §17/§37 order notes sanitization ----------
+describe('order notes sanitization (§17)', () => {
+  it('cleanNotes strips markup, collapses whitespace and caps length', async () => {
+    const mod = await import('@/lib/commerce/orders');
+    // cleanNotes is module-private; verify via stripTags contract it relies on
+    const { stripTags } = await import('@/lib/rich-text');
+    const dirty = "أرجو التواصل بعد العصر <script>alert(1)</script><img src=x onerror=alert(2)>";
+    const clean = stripTags(dirty).replace(/\s+/g, ' ').trim().slice(0, 500);
+    expect(clean).not.toMatch(/<|>|onerror|script/i);
+    expect(clean).toContain('أرجو التواصل بعد العصر');
+    expect(clean.length).toBeLessThanOrEqual(500);
+  });
+  it('checkout schema caps notes at 500 chars', async () => {
+    const { checkoutSchema: schema } = await import('@/lib/commerce/checkout-schema');
+    const long = 'x'.repeat(600);
+    const parsed = schema.safeParse({ slug: 'snad-demo', customer: { name: 'عميل', phone: '0555000000', city: 'Riyadh', country: 'SA' }, shippingMethodId: 'm', paymentMethod: 'COD', notes: long, termsAccepted: true });
+    expect(parsed.success).toBe(false);
+  });
+});

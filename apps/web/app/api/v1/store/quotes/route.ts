@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { createQuoteRequest } from '@/lib/commerce/quote-engine';
 import { track, getTrackKey } from '@/lib/commerce/tracking';
+import { stripTags } from '@/lib/rich-text';
 
 // Public quote request (§23) — from a product, the cart, the assistant or a
 // smart request. Creates a request intent with a unique reference; the actual
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
           email: d.customer.email || undefined, phone: d.customer.phone || undefined,
           city: d.customer.city || undefined, country: d.customer.country || undefined,
         },
-        notes: d.notes || undefined,
+        notes: d.notes ? stripTags(d.notes).replace(/\s+/g, ' ').trim().slice(0, 500) || undefined : undefined,
         budget: d.budget ?? null,
       });
       const sessionKey = await getTrackKey();

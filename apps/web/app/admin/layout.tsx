@@ -12,7 +12,7 @@ export const metadata = { title: 'Admin Control Center' };
 // Every page/API below re-checks its own permission (defense in depth).
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
-  if (!user) redirect('/login?next=/admin');
+  if (!user) redirect('/login?stale=1&next=/admin');
   if (user.role !== 'PLATFORM_ADMIN' && user.role !== 'SITE_EDITOR' && user.role !== 'STORE_MANAGER') redirect('/dashboard');
 
   const perms = permissionsFor(user.role);

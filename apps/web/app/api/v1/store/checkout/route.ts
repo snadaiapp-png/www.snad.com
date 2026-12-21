@@ -1,32 +1,16 @@
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { getCartKey } from '@/lib/store/cart';
 import { createOrderFromCart, CheckoutError, deliveryTimerPayload } from '@/lib/commerce/orders';
+import { checkoutSchema } from '@/lib/commerce/checkout-schema';
 import { track, getTrackKey } from '@/lib/commerce/tracking';
 import { audit } from '@/lib/audit';
 import { clientIp } from '@/lib/auth/session';
 
 // Storefront checkout — PAYMENTS=OFF. Totals/shipping/coupon/payment-method are
 // ALL recomputed and re-validated server-side; the browser can only choose.
-const schema = z.object({
-  slug: z.string().min(1),
-  customer: z.object({
-    name: z.string().min(2).max(120),
-    phone: z.string().min(7).max(30),
-    email: z.string().email().max(190).optional().or(z.literal('')),
-    city: z.string().min(2).max(60),
-    country: z.string().length(2),
-    address: z.string().max(300).optional().or(z.literal('')),
-  }),
-  shippingMethodId: z.string().min(1),
-  deliveryOptionId: z.string().optional().nullable(),
-  paymentMethod: z.enum(['COD', 'BANK_TRANSFER', 'INVOICE']),
-  notes: z.string().max(500).optional().or(z.literal('')),
-  termsAccepted: z.literal(true),
-  displayCurrency: z.string().length(3).optional(),
-});
+const schema = checkoutSchema;
 
 export async function POST(req: NextRequest) {
   try {

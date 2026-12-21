@@ -9,7 +9,7 @@ import { hasPermission, type Permission } from '@/lib/security/permissions';
  */
 export async function gatePage(permission: Permission): Promise<NonNullable<Awaited<ReturnType<typeof getSessionUser>>>> {
   const user = await getSessionUser();
-  if (!user) redirect('/login');
+  if (!user) redirect('/login?stale=1');
   if (!hasPermission(user.role, permission)) redirect('/admin?denied=' + encodeURIComponent(permission));
   return user;
 }

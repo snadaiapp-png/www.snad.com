@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
@@ -32,6 +33,22 @@ export async function GET(req: NextRequest) {
       }),
       prisma.quotation.count({ where }),
     ]);
+    // Self-healing: SENT/VIEWED/ACCEPTED quotes must always carry a share token
+    // (customer print/PDF link). Quotes seeded/imported without one get one lazily.
+    const missing = items.filter((q) => !q.shareToken && ['SENT', 'VIEWED', 'ACCEPTED'].includes(q.status));
+    if (missing.length > 0) {
+      await Promise.all(
+        missing.map((q) =>
+          prisma.quotation.update({ where: { id: q.id }, data: { shareToken: randomBytes(16).toString('hex') } })
+        )
+      );
+      const refreshed = await prisma.quotation.findMany({
+        where: { id: { in: missing.map((q) => q.id) } },
+        select: { id: true, shareToken: true },
+      });
+      const tokMap = new Map(refreshed.map((r) => [r.id, r.shareToken]));
+      for (const q of missing) q.shareToken = tokMap.get(q.id) ?? null;
+    }
     return ok({ items, total, page, pageSize });
   } catch (e) { return handleApiError(e); }
 }
