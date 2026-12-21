@@ -26,7 +26,10 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if ((pathname === '/login' || pathname === '/register') && hasSession) {
+  // Stale-cookie breaker: an invalid session cookie would otherwise loop
+  // /login -> /dashboard -> /login forever. Gate redirects land on ?stale=1.
+  const stale = req.nextUrl.searchParams.get('stale') === '1';
+  if ((pathname === '/login' || pathname === '/register') && hasSession && !stale) {
     const url = req.nextUrl.clone();
     url.pathname = '/dashboard';
     url.search = '';

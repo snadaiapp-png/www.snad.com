@@ -7,10 +7,10 @@ import AppShell from '@/components/layout/app-shell';
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
-  if (!user) redirect('/login');
+  if (!user) redirect('/login?stale=1');
   if (user.role === 'PLATFORM_ADMIN') redirect('/admin');
   if (!user.tenantId || !user.tenant) {
-    redirect(user.role === 'SITE_EDITOR' ? '/admin' : '/login');
+    redirect(user.role === 'SITE_EDITOR' ? '/admin' : '/login?stale=1');
   }
 
   const { d, locale } = await getDict();

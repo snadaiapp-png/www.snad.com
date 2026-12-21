@@ -9,6 +9,14 @@ import { computeTotals, evaluateCoupon, resolveProductPrice, round2 } from './pr
 import { validateShippingMethod, validateDeliveryOption, estimateWindow } from './shipping-engine';
 import { nextDocNumber } from '@/lib/numbering';
 import { getStoreSettings } from './appearance';
+import { stripTags } from '@/lib/rich-text';
+
+/** Customer free-text notes: strip markup, collapse whitespace, cap length (§17). */
+function cleanNotes(raw: string | undefined | null, max: number): string | null {
+  if (!raw) return null;
+  const t = stripTags(raw).replace(/[\u200b\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return t || null;
+}
 
 export type CheckoutInput = {
   tenantId: string;
@@ -110,8 +118,8 @@ export async function createOrderFromCart(input: CheckoutInput) {
       deliveryType: delivery?.type ?? 'STANDARD', deliveryName: delivery?.nameAr ?? null,
       deliveryEtaMinDays: shipping.etaMinDays, deliveryEtaMaxDays: shipping.etaMaxDays,
       deliveryEarliest: new Date(window.earliest), deliveryLatest: new Date(window.latest),
-      note: input.notes?.slice(0, notesMax) || null,
-      customerNotes: input.notes?.slice(0, notesMax) || null,
+      note: cleanNotes(input.notes, notesMax),
+      customerNotes: cleanNotes(input.notes, notesMax),
       contactName: input.customer.name.slice(0, 120),
       contactPhone: input.customer.phone.slice(0, 30),
       addressCity: input.customer.city.slice(0, 60),

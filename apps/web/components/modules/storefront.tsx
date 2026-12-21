@@ -147,7 +147,7 @@ export default function StorefrontClient({ d, locale, slug }: { d: Dict; locale:
       <ToastHost />
       <style>{`@keyframes cd-pulse{0%,100%{opacity:1}50%{opacity:.55}}`}</style>
       <header className="sticky top-0 z-30 border-b border-ink-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
+        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2">
           <Link href="/store" className="flex items-center gap-2.5">
             <BrandLogo height={40} priority />
             <span>
@@ -155,7 +155,7 @@ export default function StorefrontClient({ d, locale, slug }: { d: Dict; locale:
               <span className="block text-[10px] font-bold uppercase tracking-widest text-sanad-600">SNAD STORE</span>
             </span>
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <select aria-label={rtl ? 'العملة' : 'Currency'} className="chip cursor-pointer" value={currency} onChange={(e) => { setCurrency(e.target.value); toast(rtl ? `عملة العرض: ${e.target.value} — التسوية بالريال` : `Display currency: ${e.target.value} — settlement SAR`); }}>
               {(settings?.currencies ?? [{ code: 'SAR', nameAr: 'ريال سعودي', nameEn: 'Saudi Riyal' }]).map((c) => (
                 <option key={c.code} value={c.code}>{rtl ? c.nameAr : c.nameEn} ({c.code})</option>
