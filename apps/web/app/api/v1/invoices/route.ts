@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
       ...(status === 'OVERDUE'
         ? { status: 'UNPAID', dueDate: { lt: new Date() } }
         : status ? { status } : {}),
-      ...(q ? { OR: [{ invoiceNo: { contains: q } }, { customer: { name: { contains: q } } }] } : {}),
+      ...(q ? { OR: [{ invoiceNo: { contains: q, mode: 'insensitive' as const } }, { customer: { name: { contains: q, mode: 'insensitive' as const } } }] } : {}),
     };
     const [rows, count] = await Promise.all([
       prisma.invoice.findMany({

@@ -18,8 +18,8 @@ export async function GET(req: NextRequest) {
       ...(delivery && delivery !== 'ALL' ? { delivery } : {}),
       ...(q ? {
         OR: [
-          { name: { contains: q } }, { email: { contains: q } },
-          { subject: { contains: q } }, { body: { contains: q } },
+          { name: { contains: q, mode: 'insensitive' as const } }, { email: { contains: q, mode: 'insensitive' as const } },
+          { subject: { contains: q, mode: 'insensitive' as const } }, { body: { contains: q, mode: 'insensitive' as const } },
         ],
       } : {}),
     };

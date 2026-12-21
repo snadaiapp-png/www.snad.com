@@ -196,7 +196,7 @@ describe('quote engine (SN-Q convention + QT documents)', async () => {
     const count = await prisma.quotation.count({ where: { quoteNo: v1.quoteNo } });
     expect(count).toBe(2);
     await prisma.quotation.deleteMany({ where: { quoteNo: 'QT-TEST-V' } });
-  });
+  }, 30000); // multi-step quote workflow — allow for remote PostgreSQL latency
   it('line discount is capped at 20% authority guard', async () => {
     const { buildQuoteItems } = await import('@/lib/commerce/quote-engine');
     const prod = await prisma.product.findFirst({ where: { sku: 'SNAD-ROLL-50' } });

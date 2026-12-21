@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const q = (url.searchParams.get('q') ?? '').trim();
     const where = {
       archived: false,
-      ...(q ? { filename: { contains: q } } : {}),
+      ...(q ? { filename: { contains: q, mode: 'insensitive' as const } } : {}),
     };
     const [rows, total] = await Promise.all([
       prisma.mediaAsset.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take }),

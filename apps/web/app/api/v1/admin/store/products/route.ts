@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
     const { skip, take, page, pageSize } = paginationParams(url, 20);
     const where = {
       tenantId,
-      ...(q ? { OR: [{ nameAr: { contains: q } }, { nameEn: { contains: q } }, { sku: { contains: q } }] } : {}),
+      ...(q ? { OR: [{ nameAr: { contains: q, mode: 'insensitive' as const } }, { nameEn: { contains: q, mode: 'insensitive' as const } }, { sku: { contains: q, mode: 'insensitive' as const } }] } : {}),
       ...(status ? { status } : {}),
     };
     const [items, total] = await Promise.all([

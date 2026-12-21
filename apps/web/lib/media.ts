@@ -1,9 +1,11 @@
 /**
- * SNAD — Media library storage. Files live on local dev disk (storage/uploads),
- * metadata in MediaAsset, bytes served through /api/v1/media/[id]/raw.
+ * SNAD — Media library storage. Upload bytes are persisted in the database
+ * (MediaAsset.data — PostgreSQL BYTEA) so they survive restart/redeploy.
+ * Metadata in MediaAsset, bytes served through /api/v1/media/[id]/raw.
  * MIME sniffing + size limits + SVG sanitization — no client trust.
+ * Legacy disk-backed assets (data === null) are still readable from disk.
  */
-import { mkdir, writeFile, unlink, readFile } from 'node:fs/promises';
+import { unlink, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prisma } from '@/lib/db';
 import { sanitizeSvg } from '@/lib/rich-text';
@@ -65,13 +67,10 @@ export async function saveUpload(file: File, uploadedBy?: string): Promise<{ id:
   const id = cryptoRandomId();
   const ext = EXT_BY_MIME[sniffed];
   const filename = safeFilename(file.name || `upload.${ext}`);
-  const dir = storageDir();
-  await mkdir(dir, { recursive: true });
-  const storagePath = path.join('storage', 'uploads', `${id}.${ext}`);
-  await writeFile(path.join(process.cwd(), storagePath), bytes);
+  const storagePath = path.join('storage', 'uploads', `${id}.${ext}`); // virtual reference
 
   const asset = await prisma.mediaAsset.create({
-    data: { id, filename, mime: sniffed, size: bytes.length, storagePath, uploadedBy: uploadedBy ?? null },
+    data: { id, filename, mime: sniffed, size: bytes.length, storagePath, data: bytes, uploadedBy: uploadedBy ?? null },
   });
   return { id: asset.id, filename: asset.filename, mime: asset.mime, size: asset.size };
 }
@@ -79,6 +78,8 @@ export async function saveUpload(file: File, uploadedBy?: string): Promise<{ id:
 export async function readAssetBytes(id: string): Promise<{ bytes: Buffer; mime: string; filename: string } | null> {
   const asset = await prisma.mediaAsset.findUnique({ where: { id } });
   if (!asset || asset.archived) return null;
+  if (asset.data) return { bytes: Buffer.from(asset.data), mime: asset.mime, filename: asset.filename };
+  // legacy disk-backed asset (created before PostgreSQL persistence)
   const full = path.join(process.cwd(), asset.storagePath);
   try {
     const bytes = await readFile(full);
@@ -109,9 +110,11 @@ export async function deleteAsset(id: string): Promise<{ ok: true } | { ok: fals
   if (!asset) return { ok: false, code: 'NOT_FOUND' };
   const usages = await findMediaUsages(id);
   if (usages.length > 0) return { ok: false, code: 'IN_USE', usages };
-  try {
-    await unlink(path.join(process.cwd(), asset.storagePath));
-  } catch { /* file may already be gone — metadata removal still proceeds */ }
+  if (!asset.data) {
+    try {
+      await unlink(path.join(process.cwd(), asset.storagePath));
+    } catch { /* legacy file may already be gone — metadata removal still proceeds */ }
+  }
   await prisma.mediaAsset.delete({ where: { id } });
   return { ok: true };
 }

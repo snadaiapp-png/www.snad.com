@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const q = url.searchParams.get('q')?.trim() ?? '';
     const { skip, take, page, pageSize } = paginationParams(url, 20);
-    const where = { tenantId, ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q } }, { phone: { contains: q } }] } : {}) };
+    const where = { tenantId, ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { email: { contains: q, mode: 'insensitive' as const } }, { phone: { contains: q, mode: 'insensitive' as const } }] } : {}) };
     const [items, total] = await Promise.all([
       prisma.customer.findMany({
         where, orderBy: { createdAt: 'desc' }, skip, take,
