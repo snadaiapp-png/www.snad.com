@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     const role = url.searchParams.get('role') ?? '';
     const where = {
       ...(role && role !== 'ALL' ? { role } : {}),
-      ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q } }] } : {}),
+      ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { email: { contains: q, mode: 'insensitive' as const } }] } : {}),
     };
     const [rows, total] = await Promise.all([
       prisma.user.findMany({

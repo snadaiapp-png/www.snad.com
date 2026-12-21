@@ -11,6 +11,13 @@ const pick = (arr, i) => arr[i % arr.length];
 const daysAgo = (n) => new Date(Date.now() - n * 86400000);
 
 async function main() {
+  // SAFETY GUARD (§18): this seed wipe-replaces all data (deleteMany below).
+  // It is a DEVELOPMENT/TEST tool — never allowed against a production-like
+  // database unless SANAD_SEED_DEMO=1 is set explicitly for a disposable seed.
+  if (process.env.NODE_ENV === 'production' && process.env.SANAD_SEED_DEMO !== '1') {
+    console.error('[seed] REFUSED — destructive seed blocked in production (set SANAD_SEED_DEMO=1 only for a disposable staging database).');
+    process.exit(1);
+  }
   console.log('Seeding SNAD development database…');
   await prisma.$transaction([
     prisma.storeEvent.deleteMany(), prisma.wishlistItem.deleteMany(), prisma.review.deleteMany(),
