@@ -1,12 +1,2 @@
 skills/
 node_modules/
-db/custom.db
-
-# Secrets & local artifacts — never commit
-.env
-.env.*
-!.env.example
-db/
-.zcode-site/
-*.tsbuildinfo
-.zcode-site.json
