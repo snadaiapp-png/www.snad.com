@@ -31,7 +31,6 @@ export type CrudConfig = {
   deletable?: (id: string, user: SessionUser) => Promise<{ ok: boolean; reason?: string }>;
 };
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 function delegate(model: string): any {
   return (prisma as unknown as Record<string, any>)[model];
 }
