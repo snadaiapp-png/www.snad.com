@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     const { skip, take, page, pageSize } = paginationParams(url);
     const where = {
       tenantId,
-      ...(q ? { OR: [{ orderNo: { contains: q } }, { customer: { name: { contains: q } } }] } : {}),
+      ...(q ? { OR: [{ orderNo: { contains: q, mode: 'insensitive' as const } }, { customer: { name: { contains: q, mode: 'insensitive' as const } } }] } : {}),
       ...(status ? { status } : {}),
       ...(channel ? { channel } : {}),
     };

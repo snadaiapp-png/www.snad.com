@@ -238,14 +238,28 @@ test.describe('storefront purchase flow', () => {
     await page.getByRole('button', { name: 'أضف إلى السلة' }).first().click();
     await expect(page.getByText('أُضيف إلى السلة')).toBeVisible({ timeout: 10000 });
     await page.goto('/cart');
-    await expect(page.getByRole('button', { name: 'إتمام الشراء' })).toBeVisible({ timeout: 10000 });
-    await page.getByRole('button', { name: 'إتمام الشراء' }).click();
+    await page.getByRole('button', { name: 'إتمام الطلب' }).click();
     await page.waitForURL(/\/checkout/);
-    await page.locator('input').nth(0).fill('عميل المتجر E2E');
-    await page.locator('input').nth(1).fill('0551234567');
-    await page.locator('input').nth(2).fill('الرياض');
-    await page.getByRole('button', { name: 'إرسال الطلب' }).click();
-    await expect(page.getByText('تم استلام طلبك')).toBeVisible({ timeout: 15000 });
+    // Step 1: customer
+    await page.getByPlaceholder('الاسم الكامل *').fill('عميل المتجر E2E');
+    await page.getByPlaceholder('الجوال *').fill('0551234567');
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 2: address & country
+    await page.getByPlaceholder('المدينة *').fill('الرياض');
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 3: shipping & delivery — server quote, pick first method
+    const ship = page.locator('input[name="ship"]').first();
+    await ship.waitFor({ state: 'visible', timeout: 20000 });
+    await ship.check();
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 4: training & notes (optional)
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 5: payment — PAYMENTS=OFF, offline COD is default
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 6: review & confirm — accept product terms (version recorded with order)
+    await page.locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: 'تأكيد الطلب' }).click();
+    await expect(page.getByText('تم تأكيد الطلب')).toBeVisible({ timeout: 20000 });
   });
 });
 

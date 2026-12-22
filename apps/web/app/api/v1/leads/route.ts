@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     const where = {
       tenantId,
       ...(status ? { status } : {}),
-      ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q } }, { phone: { contains: q } }] } : {}),
+      ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { email: { contains: q, mode: 'insensitive' as const } }, { phone: { contains: q, mode: 'insensitive' as const } }] } : {}),
     };
     const [rows, count] = await Promise.all([
       prisma.lead.findMany({

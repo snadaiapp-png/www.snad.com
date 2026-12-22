@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
       tenantId,
       ...(status ? { status } : {}),
       ...(priority ? { priority } : {}),
-      ...(q ? { OR: [{ subject: { contains: q } }, { ticketNo: { contains: q } }, { customer: { name: { contains: q } } }] } : {}),
+      ...(q ? { OR: [{ subject: { contains: q, mode: 'insensitive' as const } }, { ticketNo: { contains: q, mode: 'insensitive' as const } }, { customer: { name: { contains: q, mode: 'insensitive' as const } } }] } : {}),
     };
     const [rows, count] = await Promise.all([
       prisma.ticket.findMany({

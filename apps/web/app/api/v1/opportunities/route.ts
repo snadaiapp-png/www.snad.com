@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     const where = {
       tenantId,
       ...(stage ? { stage } : {}),
-      ...(q ? { title: { contains: q } } : {}),
+      ...(q ? { title: { contains: q, mode: 'insensitive' as const } } : {}),
     };
     const [rows, count] = await Promise.all([
       prisma.opportunity.findMany({

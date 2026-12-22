@@ -1,13 +1,16 @@
-// SNAD Intelligent Commerce Platform — Data Model v2.0
-// Development database: local SQLite (dev/test only — never production).
+// SNAD Intelligent Commerce Platform — Data Model v2.1
+// PostgreSQL (Supabase) — the persistent database for staging/production.
+// Runtime uses DATABASE_URL; migrations/schema ops use DIRECT_URL
+// (session-pooler direct connection). No SQLite runtime dependency.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ---------- Identity & Tenancy ----------
@@ -850,7 +853,9 @@ model CmsSection {
   @@index([pageId])
 }
 
-// Media library assets stored on local dev disk, served via /api/v1/media/[id]/raw.
+// Media library assets — upload bytes persisted in PostgreSQL (BYTEA),
+// served via /api/v1/media/[id]/raw. Survives restart/redeploy.
+// storagePath kept as a legacy/virtual reference for earlier disk-backed rows.
 model MediaAsset {
   id          String   @id @default(cuid())
   filename    String
@@ -859,6 +864,7 @@ model MediaAsset {
   alt         String   @default("")
   caption     String   @default("")
   storagePath String
+  data        Bytes?   // persistent upload bytes (PostgreSQL BYTEA)
   archived    Boolean  @default(false)
   uploadedBy  String?
   createdAt   DateTime @default(now())

@@ -1,0 +1,70 @@
+# SNAD — CI gate for the Supabase PostgreSQL migration PR.
+# Runs the full verification chain on a disposable PostgreSQL 17 service
+# container (never the Supabase project). No production secrets used.
+name: CI
+
+on:
+  push:
+    branches: [main, feat/supabase-postgres]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test:
+    name: build-test (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sanad_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public
+      PAYMENTS_MODE: 'OFF'
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install (from lockfile)
+        run: npm ci --no-audit --no-fund
+
+      - name: Prisma validate
+        run: npx prisma validate
+
+      - name: Prisma generate
+        run: npx prisma generate
+
+      - name: Apply migrations (PostgreSQL 17)
+        run: npx prisma migrate deploy
+
+      - name: Seed disposable CI database
+        run: node prisma/seed.mjs
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Production build
+        run: npm run build
