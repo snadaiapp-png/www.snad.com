@@ -21,8 +21,17 @@ jobs:
     env:
       AUTHORIZED_SHA: ${{ inputs.authorized_sha }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      # Authorized Supabase target contract.
+      EXPECTED_PROJECT_REF: jehditqhwyprirknnylk
+      EXPECTED_DATABASE: postgres
+
+      # Fail closed at the PostgreSQL session level.
       PGCONNECT_TIMEOUT: "10"
-      PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=10000 -c lock_timeout=3000"
+      PGOPTIONS: >-
+        -c default_transaction_read_only=on
+        -c statement_timeout=10000
+        -c lock_timeout=3000
 
     steps:
       - name: Verify authorized SHA
@@ -30,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ ! "$AUTHORIZED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          if [[ ! "${AUTHORIZED_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::authorized_sha must be exactly 40 lowercase hexadecimal characters."
             exit 1
           fi
@@ -40,7 +49,7 @@ jobs:
             exit 1
           fi
 
-          echo "Authorized SHA matched."
+          echo "Authorized SHA: PASS"
 
       - name: Verify DATABASE_URL presence
         shell: bash
@@ -52,15 +61,98 @@ jobs:
             exit 1
           fi
 
-          echo "DATABASE_URL is present."
+          echo "DATABASE_URL presence: PASS"
+
+      - name: Validate authorized Supabase target
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import os
+          import sys
+          from urllib.parse import urlsplit, unquote
+
+          raw = os.environ.get("DATABASE_URL", "")
+          expected_ref = os.environ["EXPECTED_PROJECT_REF"]
+          expected_db = os.environ["EXPECTED_DATABASE"]
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          if not raw:
+              fail("DATABASE_URL is empty.")
+
+          try:
+              parsed = urlsplit(raw)
+          except Exception:
+              fail("DATABASE_URL could not be parsed.")
+
+          if parsed.scheme not in ("postgresql", "postgres"):
+              fail("DATABASE_URL scheme is not PostgreSQL.")
+
+          host = (parsed.hostname or "").lower()
+
+          if not host:
+              fail("DATABASE_URL hostname is missing.")
+
+          if not parsed.username:
+              fail("DATABASE_URL username is missing.")
+
+          if parsed.password is None or parsed.password == "":
+              fail("DATABASE_URL password is missing.")
+
+          database = unquote(parsed.path.lstrip("/"))
+
+          if database != expected_db:
+              fail("Database target does not match the authorized database.")
+
+          username = unquote(parsed.username)
+
+          # Supabase Shared Session Pooler contract:
+          # user = postgres.<project-ref>
+          # host = *.pooler.supabase.com
+          expected_pooler_user = f"postgres.{expected_ref}"
+
+          session_pooler_target = (
+              username == expected_pooler_user
+              and host.endswith(".pooler.supabase.com")
+          )
+
+          # Supabase direct database connection contract:
+          # user = postgres
+          # host = db.<project-ref>.supabase.co
+          expected_direct_host = f"db.{expected_ref}.supabase.co"
+
+          direct_target = (
+              username == "postgres"
+              and host == expected_direct_host
+          )
+
+          if not (session_pooler_target or direct_target):
+              fail(
+                  "DATABASE_URL does not match the authorized "
+                  "Supabase project contract."
+              )
+
+          print("Supabase project identity contract: PASS")
+          print("Database target contract: PASS")
+          PY
 
       - name: Verify PostgreSQL client
         shell: bash
         run: |
           set -euo pipefail
-          psql --version
 
-      - name: Read-only connectivity and identity check
+          if ! command -v psql >/dev/null 2>&1; then
+            echo "::error::psql is not available on the runner."
+            exit 1
+          fi
+
+          echo "PostgreSQL client availability: PASS"
+
+      - name: Verify read-only connectivity and runtime identity
         shell: bash
         run: |
           set -euo pipefail
@@ -71,6 +163,7 @@ jobs:
               --set=ON_ERROR_STOP=1 \
               --tuples-only \
               --no-align \
+              --field-separator='|' \
               --command="
                 BEGIN READ ONLY;
 
@@ -79,19 +172,44 @@ jobs:
                   current_user,
                   session_user,
                   current_setting('transaction_read_only'),
-                  current_setting('default_transaction_read_only'),
-                  current_setting('server_version');
+                  current_setting('default_transaction_read_only');
 
                 ROLLBACK;
               "
           )"
 
-          if [ -z "$result" ]; then
-            echo "::error::Database identity query returned no result."
+          identity_line="$(
+            printf '%s\n' "$result" |
+              awk -F'|' 'NF == 5 { print; exit }'
+          )"
+
+          if [ -z "$identity_line" ]; then
+            echo "::error::Database runtime identity query returned no valid identity row."
             exit 1
           fi
 
-          IFS='|' read -r db_name current_role session_role tx_readonly default_readonly server_version <<< "$result"
+          IFS='|' read -r \
+            db_name \
+            current_role \
+            session_role \
+            tx_readonly \
+            default_readonly \
+            <<< "$identity_line"
+
+          if [ "$db_name" != "$EXPECTED_DATABASE" ]; then
+            echo "::error::Runtime database identity mismatch."
+            exit 1
+          fi
+
+          if [ -z "$current_role" ] || [ -z "$session_role" ]; then
+            echo "::error::Runtime PostgreSQL role identity is empty."
+            exit 1
+          fi
+
+          if [ "$current_role" != "$session_role" ]; then
+            echo "::error::Current role and session role do not match."
+            exit 1
+          fi
 
           if [ "$tx_readonly" != "on" ]; then
             echo "::error::Transaction is not read-only."
@@ -104,21 +222,19 @@ jobs:
           fi
 
           echo "Database connectivity: PASS"
-          echo "Database name: $db_name"
-          echo "Current role: $current_role"
-          echo "Session role: $session_role"
-          echo "Transaction read-only: $tx_readonly"
-          echo "Default transaction read-only: $default_readonly"
-          echo "PostgreSQL server version: $server_version"
+          echo "Runtime database identity: PASS"
+          echo "Runtime role identity consistency: PASS"
+          echo "Transaction read-only enforcement: PASS"
+          echo "Session read-only default: PASS"
 
-      - name: Stop before mutation
+      - name: Confirm mutation boundary
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "Read-only connectivity gate completed."
-          echo "No bootstrap executed."
-          echo "No migrations executed."
-          echo "No schema or data mutation authorized."
-          echo "Production remains NO-GO."
-          echo "Payments remain OFF."
+          echo "Read-only connectivity gate: COMPLETE"
+          echo "Bootstrap: NOT EXECUTED"
+          echo "Migrations: NOT EXECUTED"
+          echo "Schema/data mutation: NOT AUTHORIZED"
+          echo "Production: NO-GO"
+          echo "Payments: OFF"
