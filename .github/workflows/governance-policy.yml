@@ -1,0 +1,120 @@
+name: SANAD Governance Candidate
+
+on:
+  push:
+    branches:
+      - feat/solo-developer-governance
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-verification:
+    name: SANAD Governance - candidate verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Verify candidate identity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+
+          case "$EVENT_NAME" in
+            push|pull_request) ;;
+            *) exit 1 ;;
+          esac
+
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+
+      - name: Verify provider transition from Git revisions
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+
+          case "$EVENT_NAME" in
+            pull_request)
+              BASE_SHA="$PR_BASE_SHA"
+              ;;
+            push)
+              BASE_SHA="$PUSH_BEFORE_SHA"
+              ;;
+            *)
+              exit 1
+              ;;
+          esac
+
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          test "$BASE_SHA" != \
+            "0000000000000000000000000000000000000000"
+
+          git cat-file -e "${BASE_SHA}^{commit}"
+          git cat-file -e "${CANDIDATE_SHA}^{commit}"
+
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+
+          SCHEMA="apps/web/prisma/schema.prisma"
+
+          TEMP_DIR="$(mktemp -d)"
+          trap 'rm -rf -- "$TEMP_DIR"' EXIT
+
+          git show "${BASE_SHA}:${SCHEMA}" \
+            > "$TEMP_DIR/base.prisma"
+
+          git show "${CANDIDATE_SHA}:${SCHEMA}" \
+            > "$TEMP_DIR/candidate.prisma"
+
+          test -s "$TEMP_DIR/base.prisma"
+          test -s "$TEMP_DIR/candidate.prisma"
+
+          echo "BASE_SHA=$BASE_SHA"
+          echo "CANDIDATE_SHA=$CANDIDATE_SHA"
+
+          node scripts/governance/check-provider.mjs \
+            "$TEMP_DIR/base.prisma" \
+            "$TEMP_DIR/candidate.prisma"
+
+      - name: Governance unit and integration tests
+        run: |
+          set -euo pipefail
+
+          node --test \
+            tests/governance/provider-policy.test.mjs \
+            tests/governance/schema-provider.test.mjs \
+            tests/governance/provider-cli.test.mjs
+
+      - name: Candidate verification boundary
+        run: |
+          set -euo pipefail
+
+          echo "Candidate policy tests completed."
+          echo "Trusted independent enforcement is not established."
