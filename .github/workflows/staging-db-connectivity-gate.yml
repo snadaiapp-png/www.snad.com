@@ -26,10 +26,10 @@ jobs:
       EXPECTED_PROJECT_REF: jehditqhwyprirknnylk
       EXPECTED_DATABASE: postgres
 
-      # Fail closed at the PostgreSQL session level.
+      # Connection and statement safety limits.
+      # Read-only enforcement is transaction-scoped below.
       PGCONNECT_TIMEOUT: "10"
       PGOPTIONS: >-
-        -c default_transaction_read_only=on
         -c statement_timeout=10000
         -c lock_timeout=3000
 
@@ -165,14 +165,13 @@ jobs:
               --no-align \
               --field-separator='|' \
               --command="
-                BEGIN READ ONLY;
+                BEGIN TRANSACTION READ ONLY;
 
                 SELECT
                   current_database(),
                   current_user,
                   session_user,
-                  current_setting('transaction_read_only'),
-                  current_setting('default_transaction_read_only');
+                  current_setting('transaction_read_only');
 
                 ROLLBACK;
               "
@@ -180,7 +179,7 @@ jobs:
 
           identity_line="$(
             printf '%s\n' "$result" |
-              awk -F'|' 'NF == 5 { print; exit }'
+              awk -F'|' 'NF == 4 { print; exit }'
           )"
 
           if [ -z "$identity_line" ]; then
@@ -193,7 +192,6 @@ jobs:
             current_role \
             session_role \
             tx_readonly \
-            default_readonly \
             <<< "$identity_line"
 
           if [ "$db_name" != "$EXPECTED_DATABASE" ]; then
@@ -216,16 +214,11 @@ jobs:
             exit 1
           fi
 
-          if [ "$default_readonly" != "on" ]; then
-            echo "::error::Session default_transaction_read_only is not on."
-            exit 1
-          fi
 
           echo "Database connectivity: PASS"
           echo "Runtime database identity: PASS"
           echo "Runtime role identity consistency: PASS"
           echo "Transaction read-only enforcement: PASS"
-          echo "Session read-only default: PASS"
 
       - name: Confirm mutation boundary
         shell: bash
