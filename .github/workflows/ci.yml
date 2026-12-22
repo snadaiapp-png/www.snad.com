@@ -20,7 +20,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17-alpine
+        image: docker.io/library/postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: sanad_ci
@@ -44,12 +44,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
@@ -94,6 +95,134 @@ jobs:
           esac
 
           echo "provider=$provider" >> "$GITHUB_OUTPUT"
+
+      - name: Enforce database provider transition
+        env:
+          CURRENT_PROVIDER: ${{ steps.provider.outputs.provider }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          case "$EVENT_NAME" in
+            pull_request)
+              base="$PR_BASE_SHA"
+              ;;
+            push)
+              base="$PUSH_BEFORE_SHA"
+              ;;
+            *)
+              echo "::error::Unsupported event"
+              exit 1
+              ;;
+          esac
+
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$base" != "0000000000000000000000000000000000000000" ]]
+
+          git cat-file -e "${base}^{commit}"
+
+          baseline="$(git show "${base}:apps/web/prisma/schema.prisma")"
+
+          BASELINE_SCHEMA="$baseline" node <<'NODE'
+          const schema = process.env.BASELINE_SCHEMA;
+          const current = process.env.CURRENT_PROVIDER;
+
+          function providerOf(source) {
+            const blocks = [...source.matchAll(
+              /^\s*datasource\s+db\s*\{([^}]*)\}/gm
+            )];
+
+            if (blocks.length !== 1) {
+              throw new Error('Invalid baseline datasource');
+            }
+
+            const values = [...blocks[0][1].matchAll(
+              /^\s*provider\s*=\s*"([^"]+)"\s*$/gm
+            )];
+
+            if (values.length !== 1) {
+              throw new Error('Invalid baseline provider');
+            }
+
+            return values[0][1];
+          }
+
+          function allowed(previous, next) {
+            const supported = ['sqlite', 'postgresql'];
+
+            if (!supported.includes(previous) ||
+                !supported.includes(next)) {
+              return false;
+            }
+
+            return !(previous === 'postgresql' &&
+                     next === 'sqlite');
+          }
+
+          const cases = [
+            ['sqlite', 'sqlite', true],
+            ['sqlite', 'postgresql', true],
+            ['postgresql', 'postgresql', true],
+            ['postgresql', 'sqlite', false],
+            ['mysql', 'sqlite', false],
+            ['sqlite', 'mysql', false]
+          ];
+
+          for (const [previous, next, expected] of cases) {
+            if (allowed(previous, next) !== expected) {
+              throw new Error('Provider policy regression');
+            }
+          }
+
+          const previous = providerOf(schema);
+
+          if (!allowed(previous, current)) {
+            throw new Error('Database provider transition rejected');
+          }
+
+          console.log('Provider policy regression: PASS');
+          console.log(`Provider transition: ${previous} -> ${current}`);
+          NODE
+      - name: Verify disposable PostgreSQL identity
+        if: steps.provider.outputs.provider == 'postgresql'
+        env:
+          SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+
+          [[ "$GITHUB_ACTIONS" == "true" ]]
+          [[ "$PAYMENTS_MODE" == "OFF" ]]
+
+          expected="postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public"
+
+          [[ "$DATABASE_URL" == "$expected" ]]
+          [[ "$DIRECT_URL" == "$expected" ]]
+          [[ -n "$SERVICE_ID" ]]
+
+          [[ "$(docker inspect --format '{{.State.Running}}' "$SERVICE_ID")" == "true" ]]
+
+          identity="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At -F '|' \
+              -c "SELECT current_database(), current_user, current_setting('server_version_num')::int / 10000"
+          )"
+
+          [[ "$identity" == "sanad_ci|postgres|17" ]]
+
+          tables="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At \
+              -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"
+          )"
+
+          [[ "$tables" == "0" ]]
+
+          echo "Disposable PostgreSQL 17 identity: PASS"
+          echo "Empty database verification: PASS"
 
       - name: Install dependencies
         run: |
@@ -188,6 +317,65 @@ jobs:
           unset DIRECT_URL SANAD_SEED_DEMO
 
           DATABASE_URL="$expected_url" node prisma/seed.mjs
+
+      - name: Verify migration status
+        if: steps.provider.outputs.provider == 'postgresql'
+        run: |
+          set -euo pipefail
+          npx --no-install prisma migrate status
+
+      - name: Initialize disposable PostgreSQL test data
+        if: steps.provider.outputs.provider == 'postgresql'
+        env:
+          NODE_ENV: test
+          SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+
+          [[ "$GITHUB_ACTIONS" == "true" ]]
+          [[ "$CI" == "true" ]]
+          [[ "$PAYMENTS_MODE" == "OFF" ]]
+
+          expected="postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public"
+
+          [[ "$DATABASE_URL" == "$expected" ]]
+          [[ "$DIRECT_URL" == "$expected" ]]
+          [[ -n "$SERVICE_ID" ]]
+
+          identity="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At -F '|' \
+              -c "SELECT current_database(), current_user, current_setting('server_version_num')::int / 10000"
+          )"
+
+          [[ "$identity" == "sanad_ci|postgres|17" ]]
+
+          tenants="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At \
+              -c 'SELECT count(*) FROM public."Tenant"'
+          )"
+
+          [[ "$tenants" == "0" ]]
+
+          unset SANAD_SEED_DEMO
+
+          DATABASE_URL="$expected" \
+          DIRECT_URL="$expected" \
+          node prisma/seed.mjs
+
+          seeded="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At \
+              -c "SELECT count(*) FROM public.\"Tenant\" WHERE slug = 'snad-demo'"
+          )"
+
+          [[ "$seeded" == "1" ]]
+
+          echo "Disposable PostgreSQL test data: PASS"
 
       - name: Typecheck
         run: npm run typecheck
