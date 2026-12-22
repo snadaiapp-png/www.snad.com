@@ -1,0 +1,124 @@
+name: Staging DB - Read-Only Connectivity Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorized_sha:
+        description: "Exact commit SHA authorized for this connectivity check"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  readonly-db-connectivity:
+    name: readonly-db-connectivity
+    runs-on: ubuntu-latest
+    environment: staging-admin-gate
+    timeout-minutes: 5
+
+    env:
+      AUTHORIZED_SHA: ${{ inputs.authorized_sha }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      PGCONNECT_TIMEOUT: "10"
+      PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=10000 -c lock_timeout=3000"
+
+    steps:
+      - name: Verify authorized SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$AUTHORIZED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::authorized_sha must be exactly 40 lowercase hexadecimal characters."
+            exit 1
+          fi
+
+          if [ "$GITHUB_SHA" != "$AUTHORIZED_SHA" ]; then
+            echo "::error::SHA authorization mismatch."
+            exit 1
+          fi
+
+          echo "Authorized SHA matched."
+
+      - name: Verify DATABASE_URL presence
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::error::DATABASE_URL is missing."
+            exit 1
+          fi
+
+          echo "DATABASE_URL is present."
+
+      - name: Verify PostgreSQL client
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql --version
+
+      - name: Read-only connectivity and identity check
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          result="$(
+            psql "$DATABASE_URL" \
+              --no-psqlrc \
+              --set=ON_ERROR_STOP=1 \
+              --tuples-only \
+              --no-align \
+              --command="
+                BEGIN READ ONLY;
+
+                SELECT
+                  current_database(),
+                  current_user,
+                  session_user,
+                  current_setting('transaction_read_only'),
+                  current_setting('default_transaction_read_only'),
+                  current_setting('server_version');
+
+                ROLLBACK;
+              "
+          )"
+
+          if [ -z "$result" ]; then
+            echo "::error::Database identity query returned no result."
+            exit 1
+          fi
+
+          IFS='|' read -r db_name current_role session_role tx_readonly default_readonly server_version <<< "$result"
+
+          if [ "$tx_readonly" != "on" ]; then
+            echo "::error::Transaction is not read-only."
+            exit 1
+          fi
+
+          if [ "$default_readonly" != "on" ]; then
+            echo "::error::Session default_transaction_read_only is not on."
+            exit 1
+          fi
+
+          echo "Database connectivity: PASS"
+          echo "Database name: $db_name"
+          echo "Current role: $current_role"
+          echo "Session role: $session_role"
+          echo "Transaction read-only: $tx_readonly"
+          echo "Default transaction read-only: $default_readonly"
+          echo "PostgreSQL server version: $server_version"
+
+      - name: Stop before mutation
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Read-only connectivity gate completed."
+          echo "No bootstrap executed."
+          echo "No migrations executed."
+          echo "No schema or data mutation authorized."
+          echo "Production remains NO-GO."
+          echo "Payments remain OFF."
