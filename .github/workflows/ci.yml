@@ -148,6 +148,47 @@ jobs:
 
           npx --no-install prisma migrate deploy
 
+      - name: Initialize disposable SQLite test data
+        if: steps.provider.outputs.provider == 'sqlite'
+        env:
+          NODE_ENV: test
+        run: |
+          set -euo pipefail
+
+          if [[ "${GITHUB_ACTIONS:-}" != "true" || "${CI:-}" != "true" ]]; then
+            echo "::error::Test data initialization requires CI"
+            exit 1
+          fi
+
+          if [[ "${PAYMENTS_MODE:-}" != "OFF" ]]; then
+            echo "::error::Payments must remain OFF"
+            exit 1
+          fi
+
+          : "${RUNNER_TEMP:?Missing runner temporary directory}"
+
+          expected_path="${RUNNER_TEMP}/sanad-ci.sqlite"
+          expected_url="file:${expected_path}"
+
+          if [[ "${DATABASE_URL:-}" != "$expected_url" ]]; then
+            echo "::error::Unexpected test database target"
+            exit 1
+          fi
+
+          if [[ ! -f "$expected_path" || -L "$expected_path" ]]; then
+            echo "::error::Invalid disposable database file"
+            exit 1
+          fi
+
+          if [[ "$(realpath "$expected_path")" != "$(realpath "$RUNNER_TEMP")/sanad-ci.sqlite" ]]; then
+            echo "::error::Database isolation check failed"
+            exit 1
+          fi
+
+          unset DIRECT_URL SANAD_SEED_DEMO
+
+          DATABASE_URL="$expected_url" node prisma/seed.mjs
+
       - name: Typecheck
         run: npm run typecheck
 
