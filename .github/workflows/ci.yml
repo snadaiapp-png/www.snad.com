@@ -1,21 +1,22 @@
-# SNAD — CI gate for the Supabase PostgreSQL migration PR.
-# Runs the full verification chain on a disposable PostgreSQL 17 service
-# container (never the Supabase project). No production secrets used.
-name: CI
+name: SANAD CI
 
 on:
   push:
-    branches: [main, feat/supabase-postgres]
-  pull_request:
-    branches: [main]
+    branches:
+      - verify/postgresql17-consolidated-ci
+
+permissions:
+  contents: read
 
 jobs:
-  build-test:
-    name: build-test (PostgreSQL 17)
+  verification:
+    name: SANAD CI - verification
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     services:
       postgres:
-        image: postgres:17-alpine
+        image: docker.io/library/postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: sanad_ci
@@ -26,36 +27,351 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
+
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public
-      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public
+      CI: 'true'
       PAYMENTS_MODE: 'OFF'
+      NEXT_TELEMETRY_DISABLED: '1'
+
     defaults:
       run:
+        shell: bash
         working-directory: apps/web
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
-      - name: Install (from lockfile)
-        run: npm ci --no-audit --no-fund
+      - name: Validate database provider
+        id: provider
+        run: |
+          set -euo pipefail
+
+          provider="$(node <<'NODE'
+          const fs = require('node:fs');
+          const schema = fs.readFileSync('prisma/schema.prisma', 'utf8');
+          const blocks = [...schema.matchAll(/^\s*datasource\s+db\s*\{([^}]*)\}/gm)];
+
+          if (blocks.length !== 1) {
+            throw new Error('Expected exactly one datasource db block');
+          }
+
+          const providers = [...blocks[0][1].matchAll(/^\s*provider\s*=\s*"([^"]+)"\s*$/gm)];
+
+          if (providers.length !== 1) {
+            throw new Error('Invalid provider declaration');
+          }
+
+          process.stdout.write(providers[0][1]);
+          NODE
+          )"
+
+          case "$provider" in
+            sqlite)
+              echo "DATABASE_URL=file:${RUNNER_TEMP}/sanad-ci.sqlite" >> "$GITHUB_ENV"
+              ;;
+            postgresql)
+              echo "DATABASE_URL=postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public" >> "$GITHUB_ENV"
+              echo "DIRECT_URL=postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "::error::Unsupported database provider"
+              exit 1
+              ;;
+          esac
+
+          echo "provider=$provider" >> "$GITHUB_OUTPUT"
+
+      - name: Enforce database provider transition
+        env:
+          CURRENT_PROVIDER: ${{ steps.provider.outputs.provider }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          case "$EVENT_NAME" in
+            pull_request)
+              base="$PR_BASE_SHA"
+              ;;
+            push)
+              base="$PUSH_BEFORE_SHA"
+              ;;
+            *)
+              echo "::error::Unsupported event"
+              exit 1
+              ;;
+          esac
+
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$base" != "0000000000000000000000000000000000000000" ]]
+
+          git cat-file -e "${base}^{commit}"
+
+          baseline="$(git show "${base}:apps/web/prisma/schema.prisma")"
+
+          BASELINE_SCHEMA="$baseline" node <<'NODE'
+          const schema = process.env.BASELINE_SCHEMA;
+          const current = process.env.CURRENT_PROVIDER;
+
+          function providerOf(source) {
+            const blocks = [...source.matchAll(
+              /^\s*datasource\s+db\s*\{([^}]*)\}/gm
+            )];
+
+            if (blocks.length !== 1) {
+              throw new Error('Invalid baseline datasource');
+            }
+
+            const values = [...blocks[0][1].matchAll(
+              /^\s*provider\s*=\s*"([^"]+)"\s*$/gm
+            )];
+
+            if (values.length !== 1) {
+              throw new Error('Invalid baseline provider');
+            }
+
+            return values[0][1];
+          }
+
+          function allowed(previous, next) {
+            const supported = ['sqlite', 'postgresql'];
+
+            if (!supported.includes(previous) ||
+                !supported.includes(next)) {
+              return false;
+            }
+
+            return !(previous === 'postgresql' &&
+                     next === 'sqlite');
+          }
+
+          const cases = [
+            ['sqlite', 'sqlite', true],
+            ['sqlite', 'postgresql', true],
+            ['postgresql', 'postgresql', true],
+            ['postgresql', 'sqlite', false],
+            ['mysql', 'sqlite', false],
+            ['sqlite', 'mysql', false]
+          ];
+
+          for (const [previous, next, expected] of cases) {
+            if (allowed(previous, next) !== expected) {
+              throw new Error('Provider policy regression');
+            }
+          }
+
+          const previous = providerOf(schema);
+
+          if (!allowed(previous, current)) {
+            throw new Error('Database provider transition rejected');
+          }
+
+          console.log('Provider policy regression: PASS');
+          console.log(`Provider transition: ${previous} -> ${current}`);
+          NODE
+      - name: Verify disposable PostgreSQL identity
+        if: steps.provider.outputs.provider == 'postgresql'
+        env:
+          SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+
+          [[ "$GITHUB_ACTIONS" == "true" ]]
+          [[ "$PAYMENTS_MODE" == "OFF" ]]
+
+          expected="postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public"
+
+          [[ "$DATABASE_URL" == "$expected" ]]
+          [[ "$DIRECT_URL" == "$expected" ]]
+          [[ -n "$SERVICE_ID" ]]
+
+          [[ "$(docker inspect --format '{{.State.Running}}' "$SERVICE_ID")" == "true" ]]
+
+          identity="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At -F '|' \
+              -c "SELECT current_database(), current_user, current_setting('server_version_num')::int / 10000"
+          )"
+
+          [[ "$identity" == "sanad_ci|postgres|17" ]]
+
+          tables="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At \
+              -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"
+          )"
+
+          [[ "$tables" == "0" ]]
+
+          echo "Disposable PostgreSQL 17 identity: PASS"
+          echo "Empty database verification: PASS"
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
 
       - name: Prisma validate
-        run: npx prisma validate
+        run: |
+          set -euo pipefail
+          npx --no-install prisma validate
 
       - name: Prisma generate
-        run: npx prisma generate
+        run: |
+          set -euo pipefail
+          npx --no-install prisma generate
 
-      - name: Apply migrations (PostgreSQL 17)
-        run: npx prisma migrate deploy
+      - name: Initialize disposable SQLite database
+        if: steps.provider.outputs.provider == 'sqlite'
+        run: |
+          set -euo pipefail
 
-      - name: Seed disposable CI database
-        run: node prisma/seed.mjs
+          expected="file:${RUNNER_TEMP}/sanad-ci.sqlite"
+
+          if [[ "$DATABASE_URL" != "$expected" ]]; then
+            echo "::error::Unexpected SQLite target"
+            exit 1
+          fi
+
+          if [[ -e "${RUNNER_TEMP}/sanad-ci.sqlite" ]]; then
+            echo "::error::SQLite target already exists"
+            exit 1
+          fi
+
+          npx --no-install prisma db push --skip-generate
+
+      - name: Apply disposable PostgreSQL migrations
+        if: steps.provider.outputs.provider == 'postgresql'
+        run: |
+          set -euo pipefail
+
+          expected="postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public"
+
+          if [[ "$DATABASE_URL" != "$expected" || "$DIRECT_URL" != "$expected" ]]; then
+            echo "::error::Unexpected PostgreSQL target"
+            exit 1
+          fi
+
+          test -f prisma/migrations/migration_lock.toml
+
+          migration="$(find prisma/migrations -type f -name migration.sql -print -quit)"
+          test -n "$migration"
+
+          npx --no-install prisma migrate deploy
+
+      - name: Initialize disposable SQLite test data
+        if: steps.provider.outputs.provider == 'sqlite'
+        env:
+          NODE_ENV: test
+        run: |
+          set -euo pipefail
+
+          if [[ "${GITHUB_ACTIONS:-}" != "true" || "${CI:-}" != "true" ]]; then
+            echo "::error::Test data initialization requires CI"
+            exit 1
+          fi
+
+          if [[ "${PAYMENTS_MODE:-}" != "OFF" ]]; then
+            echo "::error::Payments must remain OFF"
+            exit 1
+          fi
+
+          : "${RUNNER_TEMP:?Missing runner temporary directory}"
+
+          expected_path="${RUNNER_TEMP}/sanad-ci.sqlite"
+          expected_url="file:${expected_path}"
+
+          if [[ "${DATABASE_URL:-}" != "$expected_url" ]]; then
+            echo "::error::Unexpected test database target"
+            exit 1
+          fi
+
+          if [[ ! -f "$expected_path" || -L "$expected_path" ]]; then
+            echo "::error::Invalid disposable database file"
+            exit 1
+          fi
+
+          if [[ "$(realpath "$expected_path")" != "$(realpath "$RUNNER_TEMP")/sanad-ci.sqlite" ]]; then
+            echo "::error::Database isolation check failed"
+            exit 1
+          fi
+
+          unset DIRECT_URL SANAD_SEED_DEMO
+
+          DATABASE_URL="$expected_url" node prisma/seed.mjs
+
+      - name: Verify migration status
+        if: steps.provider.outputs.provider == 'postgresql'
+        run: |
+          set -euo pipefail
+          npx --no-install prisma migrate status
+
+      - name: Initialize disposable PostgreSQL test data
+        if: steps.provider.outputs.provider == 'postgresql'
+        env:
+          NODE_ENV: test
+          SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+
+          [[ "$GITHUB_ACTIONS" == "true" ]]
+          [[ "$CI" == "true" ]]
+          [[ "$PAYMENTS_MODE" == "OFF" ]]
+
+          expected="postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public"
+
+          [[ "$DATABASE_URL" == "$expected" ]]
+          [[ "$DIRECT_URL" == "$expected" ]]
+          [[ -n "$SERVICE_ID" ]]
+
+          identity="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At -F '|' \
+              -c "SELECT current_database(), current_user, current_setting('server_version_num')::int / 10000"
+          )"
+
+          [[ "$identity" == "sanad_ci|postgres|17" ]]
+
+          tenants="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At \
+              -c 'SELECT count(*) FROM public."Tenant"'
+          )"
+
+          [[ "$tenants" == "0" ]]
+
+          unset SANAD_SEED_DEMO
+
+          DATABASE_URL="$expected" \
+          DIRECT_URL="$expected" \
+          node prisma/seed.mjs
+
+          seeded="$(
+            docker exec "$SERVICE_ID" \
+              psql -X -U postgres -d sanad_ci \
+              -v ON_ERROR_STOP=1 -At \
+              -c "SELECT count(*) FROM public.\"Tenant\" WHERE slug = 'snad-demo'"
+          )"
+
+          [[ "$seeded" == "1" ]]
+
+          echo "Disposable PostgreSQL test data: PASS"
 
       - name: Typecheck
         run: npm run typecheck
@@ -66,5 +382,5 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-      - name: Production build
+      - name: Application build
         run: npm run build
