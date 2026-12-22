@@ -1,0 +1,161 @@
+name: SANAD CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/ci-provider-aware-baseline
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    name: SANAD CI - verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sanad_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      CI: 'true'
+      PAYMENTS_MODE: 'OFF'
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Validate database provider
+        id: provider
+        run: |
+          set -euo pipefail
+
+          provider="$(node <<'NODE'
+          const fs = require('node:fs');
+          const schema = fs.readFileSync('prisma/schema.prisma', 'utf8');
+          const blocks = [...schema.matchAll(/^\s*datasource\s+db\s*\{([^}]*)\}/gm)];
+
+          if (blocks.length !== 1) {
+            throw new Error('Expected exactly one datasource db block');
+          }
+
+          const providers = [...blocks[0][1].matchAll(/^\s*provider\s*=\s*"([^"]+)"\s*$/gm)];
+
+          if (providers.length !== 1) {
+            throw new Error('Invalid provider declaration');
+          }
+
+          process.stdout.write(providers[0][1]);
+          NODE
+          )"
+
+          case "$provider" in
+            sqlite)
+              echo "DATABASE_URL=file:${RUNNER_TEMP}/sanad-ci.sqlite" >> "$GITHUB_ENV"
+              ;;
+            postgresql)
+              echo "DATABASE_URL=postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public" >> "$GITHUB_ENV"
+              echo "DIRECT_URL=postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "::error::Unsupported database provider"
+              exit 1
+              ;;
+          esac
+
+          echo "provider=$provider" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+
+      - name: Prisma validate
+        run: |
+          set -euo pipefail
+          npx --no-install prisma validate
+
+      - name: Prisma generate
+        run: |
+          set -euo pipefail
+          npx --no-install prisma generate
+
+      - name: Initialize disposable SQLite database
+        if: steps.provider.outputs.provider == 'sqlite'
+        run: |
+          set -euo pipefail
+
+          expected="file:${RUNNER_TEMP}/sanad-ci.sqlite"
+
+          if [[ "$DATABASE_URL" != "$expected" ]]; then
+            echo "::error::Unexpected SQLite target"
+            exit 1
+          fi
+
+          if [[ -e "${RUNNER_TEMP}/sanad-ci.sqlite" ]]; then
+            echo "::error::SQLite target already exists"
+            exit 1
+          fi
+
+          npx --no-install prisma db push --skip-generate
+
+      - name: Apply disposable PostgreSQL migrations
+        if: steps.provider.outputs.provider == 'postgresql'
+        run: |
+          set -euo pipefail
+
+          expected="postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public"
+
+          if [[ "$DATABASE_URL" != "$expected" || "$DIRECT_URL" != "$expected" ]]; then
+            echo "::error::Unexpected PostgreSQL target"
+            exit 1
+          fi
+
+          test -f prisma/migrations/migration_lock.toml
+
+          migration="$(find prisma/migrations -type f -name migration.sql -print -quit)"
+          test -n "$migration"
+
+          npx --no-install prisma migrate deploy
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Application build
+        run: npm run build
