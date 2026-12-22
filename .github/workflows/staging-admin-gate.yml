@@ -1,0 +1,81 @@
+name: Staging Admin Gate - Secret Presence Preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorized_sha:
+        description: "Exact candidate commit SHA authorized for preflight"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  secret-presence-preflight:
+    name: secret-presence-preflight
+    runs-on: ubuntu-latest
+
+    environment: staging-admin-gate
+
+    env:
+      AUTHORIZED_SHA: ${{ inputs.authorized_sha }}
+      ADMIN_SECRET: ${{ secrets.SANAD_INITIAL_ADMIN_PASSWORD }}
+      DB_URL_SECRET: ${{ secrets.DATABASE_URL }}
+
+    steps:
+      - name: Validate candidate SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$AUTHORIZED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::authorized_sha must be a full 40-character Git SHA."
+            exit 1
+          fi
+
+          echo "Candidate SHA format validated."
+
+      - name: Verify workflow is executing the authorized SHA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "$GITHUB_SHA" != "$AUTHORIZED_SHA" ]; then
+            echo "::error::SHA authorization mismatch."
+            exit 1
+          fi
+
+          echo "Authorized SHA matched."
+
+      - name: Verify required environment secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          missing=0
+
+          if [ -z "${ADMIN_SECRET:-}" ]; then
+            echo "::error::SANAD_INITIAL_ADMIN_PASSWORD is missing."
+            missing=1
+          fi
+
+          if [ -z "${DB_URL_SECRET:-}" ]; then
+            echo "::error::DATABASE_URL is missing."
+            missing=1
+          fi
+
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+          echo "Required environment secrets are present."
+
+      - name: Stop after preflight
+        shell: bash
+        run: |
+          echo "SECRET PRESENCE PREFLIGHT = PASS"
+          echo "No database connection attempted."
+          echo "No bootstrap performed."
+          echo "No migration performed."
+          echo "No production mutation performed."
