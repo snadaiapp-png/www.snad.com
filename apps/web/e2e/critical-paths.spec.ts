@@ -273,3 +273,56 @@ test.describe('RTL / LTR switch', () => {
     await logout(page);
   });
 });
+
+test.describe('V4.1 accessibility + SEO landmarks', () => {
+  test('landing exposes landmark structure and labeled controls (AR)', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('header')).toBeVisible();
+    await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('footer')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', /ar|en/);
+    // every icon-only interactive control carries an accessible name
+    const buttons = page.locator('main button, header button');
+    const count = await buttons.count();
+    for (let i = 0; i < Math.min(count, 8); i++) {
+      const name = await buttons.nth(i).getAttribute('aria-label')
+        ?? (await buttons.nth(i).textContent())?.trim();
+      expect(name && name.length > 0, `button ${i} has accessible name`).toBeTruthy();
+    }
+  });
+
+  test('home page emits Organization + WebSite JSON-LD', async ({ page }) => {
+    await page.goto('/');
+    const ld = page.locator('script[type="application/ld+json"]');
+    await expect(ld.first()).toBeAttached();
+    const blobs = await ld.evaluateAll((els) => els.map((e) => JSON.parse(e.textContent || '{}')));
+    const types = blobs.flatMap((b) => (Array.isArray(b) ? b : [b]).map((x) => x['@type']));
+    expect(types).toContain('Organization');
+    expect(types).toContain('WebSite');
+  });
+
+  test('store page emits ItemList JSON-LD restricted to real products', async ({ page }) => {
+    await page.goto('/store');
+    const blobs = await page.locator('script[type="application/ld+json"]').evaluateAll((els) =>
+      els.map((e) => JSON.parse(e.textContent || '{}')));
+    const lists = blobs.filter((b) => b['@type'] === 'ItemList');
+    expect(lists.length).toBeGreaterThan(0);
+    for (const item of lists[0].itemListElement ?? []) {
+      expect(String(item.url)).toContain('/store/');
+    }
+  });
+
+  test('self-hosted Cairo font is served locally (no external font CDN)', async ({ page }) => {
+    let externalFont = false;
+    page.on('request', (r) => {
+      const u = r.url();
+      if (/(fonts\.gstatic\.com|fonts\.googleapis\.com)/.test(u)) externalFont = true;
+    });
+    await page.goto('/');
+    await page.waitForTimeout(1200);
+    expect(externalFont, 'no Google Fonts CDN request').toBe(false);
+    const faces = await page.evaluate(() =>
+      Array.from(document.fonts).filter((f) => f.family.replace(/"/g, '') === 'Cairo').length);
+    expect(faces).toBeGreaterThanOrEqual(3);
+  });
+});

@@ -566,6 +566,23 @@ async function main() {
   }
   await prisma.storeEvent.createMany({ data: evRows });
 
+  // V4.1 §3 — DocCounter rows: atomic numbering continuity from seeded counts
+  const counters = ['order', 'quote', 'invoice', 'ticket'];
+  for (const t of await prisma.tenant.findMany({ select: { id: true } })) {
+    for (const counter of counters) {
+      const model = counter === 'order' ? prisma.order
+        : counter === 'quote' ? prisma.quotation
+        : counter === 'invoice' ? prisma.invoice
+        : prisma.ticket;
+      const current = await model.count({ where: { tenantId: t.id } });
+      await prisma.docCounter.upsert({
+        where: { tenantId_counter: { tenantId: t.id, counter } },
+        create: { tenantId: t.id, counter, current },
+        update: { current },
+      });
+    }
+  }
+
   console.log('Seed complete:', {
     tenants: 3, users: 6, products: products.length + 2, customers: customers.length + 1,
     orders: orders.length, quotations: quotations.length, leads: leads.length, opportunities: opportunities.length,

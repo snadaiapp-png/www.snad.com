@@ -6,6 +6,9 @@ import { getDict } from '@/lib/locale-server';
 import { getSiteSettings, getBrandingAssets } from '@/lib/site-settings';
 import BrandLogo from '@/components/ui/brand-logo';
 import LocaleSwitcherClient from '@/components/ui/locale-switcher';
+import { JsonLd, articleLd } from '@/components/seo/json-ld';
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -52,6 +55,8 @@ export default async function PublicCmsPage({ params }: Props) {
 
   return (
     <div className="min-h-screen bg-ink-50" dir={rtl ? 'rtl' : 'ltr'}>
+      {/* V4.1 §3 — SEO JSON-LD: Article */}
+      <JsonLd data={articleLd({ headline: rtl ? page.titleAr : page.titleEn || page.titleAr, url: `${SITE_URL}/p/${page.slug}`, datePublished: page.createdAt, dateModified: page.updatedAt })} />
       <header className="sticky top-0 z-40 border-b border-ink-100 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2.5">

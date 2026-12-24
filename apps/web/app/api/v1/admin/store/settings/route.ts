@@ -22,6 +22,7 @@ const schema = z.object({
   defaultCurrency: z.string().length(3).optional(),
   whatsappNumber: z.string().max(20).optional(),
   quoteFallbackCheckout: z.boolean().optional(),
+  rfqEnabled: z.boolean().optional(),
   termsVersion: z.number().int().min(1).max(999).optional(),
   paymentMethods: z.array(z.object({
     id: z.string().max(30), nameAr: z.string().max(60), nameEn: z.string().max(60),

@@ -11,13 +11,15 @@ export type StoreSettings = {
   defaultCurrency: string;
   whatsappNumber: string;
   quoteFallbackCheckout: boolean;
+  /** V4.1 §3 — RFQ feature flag: gates quote-request + smart-request (UI + API). */
+  rfqEnabled: boolean;
   termsVersion: number;
   paymentMethods: { id: string; nameAr: string; nameEn: string; status: string; kind: string; blocker?: string }[] | null;
 };
 
-const DEFAULTS: StoreSettings = {
+export const DEFAULTS: StoreSettings = {
   paymentsMode: 'OFF', customerNotesMax: 500, defaultCurrency: 'SAR',
-  whatsappNumber: '', quoteFallbackCheckout: true, termsVersion: 1, paymentMethods: null,
+  whatsappNumber: '', quoteFallbackCheckout: true, rfqEnabled: true, termsVersion: 1, paymentMethods: null,
 };
 
 export async function getStoreSettings(_tenantId: string): Promise<StoreSettings> {

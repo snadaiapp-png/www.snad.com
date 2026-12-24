@@ -99,13 +99,14 @@ async function main() {
   }
   report.push(`ROW_COUNTS_MATCH=${countMismatch === 0 ? 'YES' : 'NO'}`);
 
-  // ---- 7) key synthetic records
+  // ---- 7) key synthetic records (V4.1 seed canon: SO-1050 / SN-Q-2026-000001 / QT-2083)
   const key = await dst.query(`SELECT
-    (SELECT count(*)::int FROM "Order" WHERE "orderNo"='SO-1052') AS order_so1052,
-    (SELECT count(*)::int FROM "QuoteRequest" WHERE "requestId"='SN-Q-2026-000003') AS qr_snq3,
-    (SELECT count(*)::int FROM "Quotation" WHERE "quoteNo"='QT-2084') AS qt_2084`);
+    (SELECT count(*)::int FROM "Order" WHERE "orderNo"='SO-1050') AS order_so1050,
+    (SELECT count(*)::int FROM "QuoteRequest" WHERE "requestId"='SN-Q-2026-000001') AS qr_snq1,
+    (SELECT count(*)::int FROM "Quotation" WHERE "quoteNo"='QT-2083') AS qt_2083,
+    (SELECT count(*)::int FROM "DocCounter") AS doc_counters`);
   const k = key.rows[0];
-  report.push(`KEY_RECORDS order_SO-1052=${k.order_so1052} quoterequest_SN-Q-2026-000003=${k.qr_snq3} quotation_QT-2084=${k.qt_2084}`);
+  report.push(`KEY_RECORDS order_SO-1050=${k.order_so1050} quoterequest_SN-Q-2026-000001=${k.qr_snq1} quotation_QT-2083=${k.qt_2083} doccounters=${k.doc_counters}`);
 
   // ---- 8) FK orphan checks on restored DB
   const orph = await dst.query(`SELECT
@@ -139,7 +140,7 @@ async function main() {
   }
 
   await dst.end();
-  const pass = countMismatch === 0 && orph.rows[0].orphans === 0 && k.order_so1052 === 1 && k.qr_snq3 === 1;
+  const pass = countMismatch === 0 && orph.rows[0].orphans === 0 && k.order_so1050 === 1 && k.qr_snq1 === 1 && k.qt_2083 === 1;
   console.log(report.join('\n'));
   console.log('BACKUP_RESTORE_VERDICT=' + (pass ? 'PASS' : 'PARTIAL'));
 }

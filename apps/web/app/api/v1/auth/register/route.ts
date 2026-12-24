@@ -5,6 +5,8 @@ import { hashPassword } from '@/lib/security/passwords';
 import { clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
+import { rateLimit } from '@/lib/security/rate-limit';
+import { purgeExpiredSessions } from '@/lib/auth/session';
 
 const schema = z.object({
   orgName: z.string().min(2).max(120),
@@ -24,6 +26,11 @@ export async function POST(req: NextRequest) {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
     const { orgName, name, email, password, locale } = parsed.data;
+
+    // V4.1 §3 — registration rate limiting (per IP) + retention sweep
+    const ipLimit = rateLimit(`register:ip:${clientIp(req)}`, 5, 3600_000);
+    if (!ipLimit.allowed) return fail(429, 'RATE_LIMITED');
+    await purgeExpiredSessions();
 
     const exists = await prisma.user.findUnique({ where: { email } });
     if (exists) return fail(409, 'EMAIL_TAKEN');

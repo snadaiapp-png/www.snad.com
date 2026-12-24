@@ -2,10 +2,11 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { verifyPassword } from '@/lib/security/passwords';
-import { createSession, clientIp } from '@/lib/auth/session';
+import { createSession, clientIp, purgeExpiredSessions } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ADMIN_CENTER_ROLES, type Role } from '@/lib/security/permissions';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
+import { rateLimit } from '@/lib/security/rate-limit';
 
 const schema = z.object({
   email: z.string().email().max(190),
@@ -17,6 +18,17 @@ export async function POST(req: NextRequest) {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
     const { email, password } = parsed.data;
+
+    // V4.1 §3 — brute-force rate limiting (per IP and per account)
+    const ipLimit = rateLimit(`login:ip:${clientIp(req)}`, 10, 15 * 60_000);
+    const emailLimit = rateLimit(`login:email:${email.toLowerCase()}`, 5, 15 * 60_000);
+    if (!ipLimit.allowed || !emailLimit.allowed) {
+      await audit({ action: 'SECURITY', entity: 'User', entityId: email, ip: clientIp(req), meta: { email, event: 'LOGIN_RATE_LIMITED' } });
+      return fail(429, 'RATE_LIMITED');
+    }
+
+    // V4.1 §3 — retention sweep piggybacks on authentication traffic
+    await purgeExpiredSessions();
 
     const user = await prisma.user.findUnique({ where: { email }, include: { tenant: true } });
     if (!user || !verifyPassword(password, user.passwordHash)) {

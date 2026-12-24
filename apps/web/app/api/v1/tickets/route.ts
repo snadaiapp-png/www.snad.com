@@ -5,6 +5,7 @@ import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
 import { nextDocNumber } from '@/lib/numbering';
+import { slaDueDates, slaState, type TicketPriority } from '@/lib/commerce/sla';
 
 export async function GET(req: NextRequest) {
   try {
@@ -26,6 +27,7 @@ export async function GET(req: NextRequest) {
         where, orderBy: [{ priority: 'asc' }, { createdAt: 'desc' }], skip, take,
         select: {
           id: true, ticketNo: true, subject: true, priority: true, status: true, createdAt: true,
+          firstResponseDueAt: true, resolveDueAt: true, escalatedAt: true,
           customer: { select: { id: true, name: true } },
           assignee: { select: { id: true, name: true } },
           _count: { select: { replies: true } },
@@ -33,7 +35,34 @@ export async function GET(req: NextRequest) {
       }),
       prisma.ticket.count({ where }),
     ]);
-    return ok({ items: rows, page, pageSize, total: count });
+    // V4.1 §3 — escalation sweep: persist escalatedAt once for overdue unresolved tickets
+    const now = new Date();
+    const overdueIds = rows
+      .filter((t) => slaState({
+        status: t.status,
+        priority: t.priority as TicketPriority,
+        createdAt: t.createdAt,
+        firstResponseDueAt: t.firstResponseDueAt,
+        resolveDueAt: t.resolveDueAt,
+        escalatedAt: t.escalatedAt,
+      }, now).escalated)
+      .map((t) => t.id);
+    if (overdueIds.length) {
+      await prisma.ticket.updateMany({ where: { id: { in: overdueIds } }, data: { escalatedAt: now } });
+      for (const t of rows) if (overdueIds.includes(t.id)) t.escalatedAt = now;
+    }
+    const items = rows.map((t) => ({
+      ...t,
+      sla: slaState({
+        status: t.status,
+        priority: t.priority as TicketPriority,
+        createdAt: t.createdAt,
+        firstResponseDueAt: t.firstResponseDueAt,
+        resolveDueAt: t.resolveDueAt,
+        escalatedAt: t.escalatedAt,
+      }, now),
+    }));
+    return ok({ items, page, pageSize, total: count });
   } catch (e) {
     return handleApiError(e);
   }
@@ -57,9 +86,11 @@ export async function POST(req: NextRequest) {
     const customer = await prisma.customer.findFirst({ where: { id: d.customerId, tenantId } });
     if (!customer) return fail(404, 'CUSTOMER_NOT_FOUND');
     const ticketNo = await nextDocNumber(tenantId, 'ticket');
+    const sla = slaDueDates(d.priority);
 
     const ticket = await prisma.ticket.create({
-      data: { tenantId, ticketNo, customerId: d.customerId, subject: d.subject, body: d.body, priority: d.priority, status: 'OPEN' },
+      data: { tenantId, ticketNo, customerId: d.customerId, subject: d.subject, body: d.body, priority: d.priority, status: 'OPEN',
+        firstResponseDueAt: sla.firstResponseDueAt, resolveDueAt: sla.resolveDueAt },
     });
     await prisma.notification.create({
       data: {

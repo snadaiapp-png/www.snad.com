@@ -42,6 +42,7 @@ model Tenant {
   auditLogs      AuditLog[]
   integrations   Integration[]
   integrationEvents IntegrationEvent[]
+  docCounters    DocCounter[]
 }
 
 model User {
@@ -63,12 +64,24 @@ model User {
 }
 
 model Session {
-  id        String   @id @default(cuid()) // random token
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String   @id @default(cuid()) // random token
+  userId     String
+  expiresAt  DateTime
+  lastSeenAt DateTime? // V4.1: idle-timeout tracking (touched on authenticated activity)
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId])
+}
+
+// V4.1 §3 — Atomic DocumentCounter: one row per (tenant, counter kind);
+// allocation is an atomic UPDATE … increment, safe under concurrency.
+model DocCounter {
+  id       String  @id @default(cuid())
+  tenantId String
+  counter  String // order | quote | invoice | ticket
+  current  Int     @default(0)
+  tenant   Tenant  @relation(fields: [tenantId], references: [id])
+  @@unique([tenantId, counter])
 }
 
 // ---------- Commerce ----------
@@ -503,6 +516,9 @@ model Ticket {
   body      String
   priority  String   @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
   status    String   @default("OPEN") // OPEN | PENDING | RESOLVED | CLOSED
+  firstResponseDueAt DateTime? // V4.1: SLA first-response deadline
+  resolveDueAt       DateTime? // V4.1: SLA resolution deadline
+  escalatedAt        DateTime? // V4.1: set once when the resolution window passes unresolved
   assigneeId String?
   createdAt DateTime @default(now())
   tenant    Tenant    @relation(fields: [tenantId], references: [id])

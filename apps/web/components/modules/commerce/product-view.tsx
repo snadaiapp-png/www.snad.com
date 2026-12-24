@@ -37,6 +37,7 @@ type ProductDetail = {
   };
   related: { card: ProductCard; reason: string }[];
   paymentsMode: string;
+  rfqEnabled?: boolean;
   paymentMethods: { id: string; nameAr: string; nameEn: string; status: string; kind: string }[];
 };
 
@@ -248,9 +249,11 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
                   {!(data.paymentsMode === 'OFF') && !p!.quoteOnly ? (
                     <button className="btn-primary col-span-1" onClick={addToCart}>{d(rtl, 'أضف إلى السلة', 'Add to cart')}</button>
                   ) : null}
-                  <button className={`btn-primary ${!p!.quoteOnly && data.paymentsMode !== 'OFF' ? '' : 'col-span-2'}`} onClick={() => setQuoteOpen(true)} style={{ background: p!.quoteOnly ? 'var(--store-button, #0f766e)' : undefined }}>
-                    {rtl ? 'اطلب عرض سعر' : 'Request quote'}
-                  </button>
+                  {data.rfqEnabled !== false && (
+                    <button className={`btn-primary ${!p!.quoteOnly && data.paymentsMode !== 'OFF' ? '' : 'col-span-2'}`} onClick={() => setQuoteOpen(true)} style={{ background: p!.quoteOnly ? 'var(--store-button, #0f766e)' : undefined }}>
+                      {rtl ? 'اطلب عرض سعر' : 'Request quote'}
+                    </button>
+                  )}
                   {p!.availability === 'IN_STOCK' && !p!.quoteOnly && (
                     <button className="btn-outline col-span-2" onClick={addToCart}>{rtl ? 'أضف إلى السلة' : 'Add to cart'}</button>
                   )}

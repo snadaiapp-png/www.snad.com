@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { getDict } from '@/lib/locale-server';
 import { getSiteSettings, getBrandingAssets } from '@/lib/site-settings';
 import { getPublishedPlans } from '@/lib/pricing';
@@ -7,6 +8,14 @@ import LocaleSwitcherClient from '@/components/ui/locale-switcher';
 import BrandLogo from '@/components/ui/brand-logo';
 import ContactForm from '@/components/modules/contact-form';
 import { num } from '@/lib/format';
+import { JsonLd, organizationLd, webSiteLd } from '@/components/seo/json-ld';
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+
+// V4.1 §3 — canonical URL for the landing page
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+};
 
 const MODULES = [
   { icon: 'M12 21c-4 0-7-3-7-7 0-6 3-9 7-9s7 3 7 9c0 4-3 7-7 7z', k: 'tickets' },
@@ -46,6 +55,9 @@ export default async function LandingPage() {
   ]);
   const plans = plansResult.plans;
 
+  const orgNameAr = settings['contact.companyName'] || 'سند';
+  const orgNameEn = 'SNAD';
+
   const contact = {
     email: settings['contact.email'] || 'snad.ai.app@gmail.com',
     phone: settings['contact.phone'] || '',
@@ -57,6 +69,13 @@ export default async function LandingPage() {
 
   return (
     <div className="min-h-screen bg-ink-50">
+      {/* V4.1 §3 — SEO JSON-LD: Organization + WebSite */}
+      <JsonLd
+        data={[
+          organizationLd({ ar: orgNameAr, en: orgNameEn }, SITE_URL),
+          webSiteLd(orgNameAr, SITE_URL),
+        ]}
+      />
       {/* Header */}
       <header className="sticky top-0 z-40 border-b border-ink-100 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
