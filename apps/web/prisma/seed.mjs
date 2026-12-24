@@ -23,6 +23,7 @@ async function main() {
     prisma.storeEvent.deleteMany(), prisma.wishlistItem.deleteMany(), prisma.review.deleteMany(),
     prisma.productVideo.deleteMany(), prisma.productImage.deleteMany(), prisma.productRelation.deleteMany(),
     prisma.collectionItem.deleteMany(), prisma.collection.deleteMany(),
+    prisma.docCounter.deleteMany(),
     prisma.quoteRequest.deleteMany(), prisma.offer.deleteMany(), prisma.coupon.deleteMany(),
     prisma.deliveryOption.deleteMany(), prisma.shippingMethod.deleteMany(), prisma.shippingZone.deleteMany(),
     prisma.trainingOption.deleteMany(), prisma.cartItem.deleteMany(), prisma.cart.deleteMany(),

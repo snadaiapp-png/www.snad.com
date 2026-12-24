@@ -1,4 +1,13 @@
-# 13 — COMMERCIAL ACCEPTANCE REPORT (V4.0)
+# 13 — COMMERCIAL ACCEPTANCE REPORT
+
+> **V4.1 UPDATE (2026-12-24):** This file preserves the V4.0 acceptance record below.
+> The current authoritative commercial report is the **V4.1 Final Version
+> Consolidation** report: `download/SANAD-Commercial-Acceptance-Report-V4.1.pdf`
+> (+ DOCX), with the actual test log in `download/TEST-LOG-V4.1.md`.
+> V4.1 re-ran the full acceptance package on the unified version (typecheck,
+> unit 91/91, API 48/48, E2E 64/64, build 153 pages, backup/restore 1186/1186,
+> RLS 51/51, payments OFF ×4) and completed the 11 missing V3.1 functions.
+
 
 > Deliverable of directive **SANAD WEBSITE — FINAL COMMERCIAL PRODUCT ACCEPTANCE V4.0**.
 > Human-readable formatted version: `download/SANAD-Commercial-Acceptance-Report-V4.docx` (+ PDF).

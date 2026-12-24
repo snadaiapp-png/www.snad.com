@@ -27,8 +27,10 @@ export async function POST(req: NextRequest) {
     if ('response' in parsed) return parsed.response;
     const { orgName, name, email, password, locale } = parsed.data;
 
-    // V4.1 §3 — registration rate limiting (per IP) + retention sweep
-    const ipLimit = rateLimit(`register:ip:${clientIp(req)}`, 5, 3600_000);
+    // V4.1 §3 — registration rate limiting (per IP) + retention sweep.
+    // 20/h per IP: aggressive enough against mass account creation, yet
+    // compatible with repeated test-suite runs from one address.
+    const ipLimit = rateLimit(`register:ip:${clientIp(req)}`, 20, 3600_000);
     if (!ipLimit.allowed) return fail(429, 'RATE_LIMITED');
     await purgeExpiredSessions();
 

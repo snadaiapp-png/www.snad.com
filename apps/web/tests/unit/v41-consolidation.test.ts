@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { formatDocNumber, DOC_PREFIX, DOC_OFFSET } from '@/lib/numbering';
 import { slaDueDates, slaState, SLA_FIRST_RESPONSE_HOURS, SLA_RESOLUTION_HOURS } from '@/lib/commerce/sla';
-import { rateLimit, resetRateLimiter } from '@/lib/security/rate-limit';
+import { rateLimit, isBlocked, resetRateLimiter } from '@/lib/security/rate-limit';
 import { isSessionExpired, isSessionIdle, SESSION_IDLE_MS, SESSION_RETENTION_MS } from '@/lib/auth/session-policy';
 import { organizationLd, webSiteLd, productListLd, productLd, articleLd } from '@/components/seo/json-ld';
 import { DEFAULTS } from '@/lib/commerce/appearance';
@@ -86,6 +86,18 @@ describe('V4.1 rate limiting (login/register/messages)', () => {
     for (let i = 0; i < 5; i++) rateLimit('ip:1', 5, 60_000, now);
     expect(rateLimit('ip:1', 5, 60_000, now).allowed).toBe(false);
     expect(rateLimit('ip:2', 5, 60_000, now).allowed).toBe(true);
+  });
+  it('isBlocked peeks without consuming (failure-only lockout)', () => {
+    resetRateLimiter();
+    const now = 4_000_000;
+    for (let i = 0; i < 5; i++) rateLimit('fail:em:x', 5, 60_000, now);
+    expect(isBlocked('fail:em:x', 5, 60_000, now)).toBe(true);
+    expect(isBlocked('fail:em:y', 5, 60_000, now)).toBe(false);
+    // repeated peeks do not grow the bucket
+    expect(isBlocked('fail:em:y', 5, 60_000, now)).toBe(false);
+    expect(isBlocked('fail:em:y', 5, 60_000, now)).toBe(false);
+    // after the window slides, the lockout clears
+    expect(isBlocked('fail:em:x', 5, 60_000, now + 61_000)).toBe(false);
   });
 });
 

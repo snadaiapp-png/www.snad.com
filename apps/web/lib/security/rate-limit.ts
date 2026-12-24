@@ -29,6 +29,15 @@ export function rateLimit(
   return { allowed: true, retryAfterSec: 0, remaining: limit - arr.length };
 }
 
+/**
+ * Peek WITHOUT consuming a slot — used to enforce "blocked due to past
+ * failures" state before an attempt (brute-force lockout pattern).
+ */
+export function isBlocked(key: string, limit: number, windowMs: number, now: number = Date.now()): boolean {
+  const arr = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  return arr.length >= limit;
+}
+
 export function resetRateLimiter(): void {
   buckets.clear();
 }

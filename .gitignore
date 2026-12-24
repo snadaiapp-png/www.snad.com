@@ -42,3 +42,9 @@ upload/
 tool-results/
 .zcode-site/
 .zcode-site.json
+
+# ===== V4.1: heavy binary deliverables are rebuilt, not tracked =====
+*.bundle
+*.bundle.sha256
+SANAD-V4.1-reports-screenshots-2026-12-24.zip
+SANAD-V4.1-reports-screenshots-2026-12-24.zip.sha256

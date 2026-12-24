@@ -99,6 +99,8 @@ export default async function LandingPage() {
         </div>
       </header>
 
+      {/* V4.1 fix — a11y: main landmark for the landing page */}
+      <main>
       {/* Hero */}
       <section className="relative overflow-hidden bg-ink-900 text-white">
         <div className="pointer-events-none absolute inset-0 opacity-40" aria-hidden
@@ -275,6 +277,8 @@ export default async function LandingPage() {
           <Link href="/store" className="btn-ghost btn-lg">{d.nav.store}</Link>
         </div>
       </section>
+
+      </main>
 
       <footer className="border-t border-ink-100 bg-white py-8">
         <div className="mx-auto max-w-6xl px-4 text-center">

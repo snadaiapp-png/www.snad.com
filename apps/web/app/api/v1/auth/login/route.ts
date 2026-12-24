@@ -6,7 +6,7 @@ import { createSession, clientIp, purgeExpiredSessions } from '@/lib/auth/sessio
 import { audit } from '@/lib/audit';
 import { ADMIN_CENTER_ROLES, type Role } from '@/lib/security/permissions';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
-import { rateLimit } from '@/lib/security/rate-limit';
+import { rateLimit, isBlocked } from '@/lib/security/rate-limit';
 
 const schema = z.object({
   email: z.string().email().max(190),
@@ -19,10 +19,11 @@ export async function POST(req: NextRequest) {
     if ('response' in parsed) return parsed.response;
     const { email, password } = parsed.data;
 
-    // V4.1 §3 — brute-force rate limiting (per IP and per account)
-    const ipLimit = rateLimit(`login:ip:${clientIp(req)}`, 10, 15 * 60_000);
-    const emailLimit = rateLimit(`login:email:${email.toLowerCase()}`, 5, 15 * 60_000);
-    if (!ipLimit.allowed || !emailLimit.allowed) {
+    // V4.1 §3 — brute-force lockout: only FAILED attempts consume slots.
+    // Successful logins are never limited (standard anti-brute-force pattern).
+    const ipKey = `login:fail:ip:${clientIp(req)}`;
+    const emailKey = `login:fail:email:${email.toLowerCase()}`;
+    if (isBlocked(ipKey, 10, 15 * 60_000) || isBlocked(emailKey, 5, 15 * 60_000)) {
       await audit({ action: 'SECURITY', entity: 'User', entityId: email, ip: clientIp(req), meta: { email, event: 'LOGIN_RATE_LIMITED' } });
       return fail(429, 'RATE_LIMITED');
     }
@@ -32,6 +33,9 @@ export async function POST(req: NextRequest) {
 
     const user = await prisma.user.findUnique({ where: { email }, include: { tenant: true } });
     if (!user || !verifyPassword(password, user.passwordHash)) {
+      // consume failure slots (the only thing that can trip the limiter)
+      rateLimit(ipKey, 10, 15 * 60_000);
+      rateLimit(emailKey, 5, 15 * 60_000);
       await audit({ action: 'LOGIN_FAILED', entity: 'User', entityId: email, ip: clientIp(req), meta: { email } });
       return fail(401, 'INVALID_CREDENTIALS');
     }
