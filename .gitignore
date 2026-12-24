@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+# V4.1 recovery FIX-02: portable local tool configuration lives here
+# (e.g. .local/local-db-url.txt) — must never be committed.
+.local/
 
 # ===== Dependencies / build outputs =====
 node_modules/

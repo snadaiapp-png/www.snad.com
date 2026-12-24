@@ -1,15 +1,81 @@
 /* SNAD — Backup & restore verification on ISOLATED local PostgreSQL.
  * Phases: (1) logical backup of all public tables, (2) fresh DB + official
  * prisma migrations (final schema), (3) data restore, (4) integrity checks.
- * Local-only synthetic data. Credentials read from local file, never printed. */
+ * Local-only synthetic data. Credentials read from local configuration, never
+ * printed.
+ *
+ * V4.1 recovery FIX-02 — portable: no absolute machine paths. Configuration is
+ * explicit and the run is refused when it is missing:
+ *   SANAD_LOCAL_DB_URL       connection URL of the isolated local DB (preferred), OR
+ *   SANAD_LOCAL_DB_URL_FILE  file containing that URL
+ *                            (default: <repo-root>/.local/local-db-url.txt)
+ *   SANAD_PG_MODULE          optional explicit path to the "pg" module
+ *                            (default: apps/web/node_modules, repo node_modules,
+ *                            then standard resolution)
+ *   SANAD_DUMP_FILE          optional dump output path
+ *                            (default: /tmp/snad_local_logical_backup.json)
+ * Safety guards: refuses any non-loopback host and any database outside the
+ * isolated local allow-list — a production database is never touched; writes
+ * go only to the isolated local instance. */
 const fs = require('fs');
-const { Client } = require('/home/z/pglocal/node_modules/pg');
+const path = require('path');
 
-const SRC_URL = fs.readFileSync('/home/z/pglocal/local-db-url.txt', 'utf8').trim();
-const ADMIN_URL = SRC_URL.replace(/\/snad_local(\?.*)?$/, '/postgres');
+const SCRIPT_DIR = __dirname;                      // <repo>/scripts
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
+const APP_ROOT = path.join(REPO_ROOT, 'apps/web');
+
+function resolvePg() {
+  const candidates = [
+    process.env.SANAD_PG_MODULE,
+    path.join(APP_ROOT, 'node_modules', 'pg'),
+    path.join(REPO_ROOT, 'node_modules', 'pg'),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try { return require(c); } catch (e) { /* try next candidate */ }
+  }
+  try { return require('pg'); } catch (e) { /* standard resolution failed */ }
+  console.error('REFUSED: the "pg" module was not found. Install it in apps/web (npm i pg) or point SANAD_PG_MODULE at an existing installation.');
+  process.exit(2);
+}
+
+function readDbUrl() {
+  if (process.env.SANAD_LOCAL_DB_URL && process.env.SANAD_LOCAL_DB_URL.trim()) {
+    return process.env.SANAD_LOCAL_DB_URL.trim();
+  }
+  const candidates = [];
+  if (process.env.SANAD_LOCAL_DB_URL_FILE) candidates.push(process.env.SANAD_LOCAL_DB_URL_FILE);
+  candidates.push(path.join(REPO_ROOT, '.local', 'local-db-url.txt'));
+  for (const f of candidates) {
+    try { return fs.readFileSync(f, 'utf8').trim(); } catch (e) { /* try next candidate */ }
+  }
+  console.error(`REFUSED: isolated-local-DB configuration missing. Set SANAD_LOCAL_DB_URL or SANAD_LOCAL_DB_URL_FILE (default: ${path.join(REPO_ROOT, '.local', 'local-db-url.txt')}).`);
+  process.exit(2);
+}
+
+const SRC_URL = readDbUrl();
+
+// Production guard: loopback hosts only, isolated local DB names only.
+let parsed;
+try { parsed = new URL(SRC_URL); } catch (e) {
+  console.error('REFUSED: configured DB URL is not a valid URL (never printed).');
+  process.exit(2);
+}
+const host = parsed.hostname.replace(/^\[|\]$/g, '');
+if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
+  console.error('REFUSED: configured host is not an isolated loopback host (production databases are never touched).');
+  process.exit(3);
+}
+const dbName = parsed.pathname.replace(/^\//, '').split('?')[0];
+if (!['snad_local', 'snad_test', 'snad_restore', 'snad_restore_test'].includes(dbName)) {
+  console.error('REFUSED: configured database is outside the isolated local allow-list.');
+  process.exit(3);
+}
+
+const { Client } = resolvePg();
+const ADMIN_URL = SRC_URL.replace(/\/[^/?]+(\?.*)?$/, '/postgres');
 const RESTORE_DB = 'snad_restore_test';
-const RESTORE_URL = SRC_URL.replace(/\/snad_local(\?.*)?$/, '/' + RESTORE_DB);
-const DUMP_FILE = '/tmp/snad_local_logical_backup.json';
+const RESTORE_URL = SRC_URL.replace(/\/[^/?]+(\?.*)?$/, '/' + RESTORE_DB);
+const DUMP_FILE = process.env.SANAD_DUMP_FILE || '/tmp/snad_local_logical_backup.json';
 
 async function connect(url) {
   const c = new Client({ connectionString: url });
@@ -56,7 +122,7 @@ async function main() {
   const { execSync } = require('child_process');
   const env = { ...process.env, DATABASE_URL: RESTORE_URL, DIRECT_URL: RESTORE_URL };
   try {
-    execSync('npx prisma migrate deploy', { cwd: '/home/z/my-project/apps/web', env, stdio: 'pipe' });
+    execSync('npx prisma migrate deploy', { cwd: APP_ROOT, env, stdio: 'pipe' });
     report.push('MIGRATIONS_ON_FRESH_DB=PASS');
   } catch (e) {
     report.push('MIGRATIONS_ON_FRESH_DB=FAIL ' + e.message.slice(0, 120));
@@ -128,8 +194,7 @@ async function main() {
   // messages sanitized so the local DB password never reaches output)
   try {
     process.env.DATABASE_URL = RESTORE_URL;
-    delete require.cache[require.path ? '' : '/home/z/my-project/apps/web/node_modules/@prisma/client'];
-    const { PrismaClient } = require('/home/z/my-project/apps/web/node_modules/@prisma/client');
+    const { PrismaClient } = require(path.join(APP_ROOT, 'node_modules', '@prisma', 'client'));
     const p = new PrismaClient();
     const tenants = await p.tenant.count();
     const products = await p.product.count();

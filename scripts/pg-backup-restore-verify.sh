@@ -1,10 +1,54 @@
 #!/bin/bash
 # SNAD — Backup & restore verification on ISOLATED local PostgreSQL.
-# Synthetic data only. No remote connections. Local-only credentials (never printed).
+# Synthetic data only. Local-only credentials (never printed).
+#
+# V4.1 recovery FIX-02 — portable: no absolute machine paths. Configuration is
+# explicit and the run is refused when it is missing:
+#   SANAD_LOCAL_DB_URL       connection URL of the isolated local DB (preferred), OR
+#   SANAD_LOCAL_DB_URL_FILE  file containing that URL
+#                            (default: <repo-root>/.local/local-db-url.txt)
+# Safety guards: refuses any non-loopback host and any database outside the
+# isolated local allow-list, so a production database is never touched. All
+# writes go only to the isolated local instance (the restore database is a
+# fixed scratch name created on the same loopback instance).
 set -euo pipefail
-URL=$(tr -d '\n' < /home/z/pglocal/local-db-url.txt)
-OUT=/home/z/my-project/scripts/backup-verify.out
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+APP_ROOT="$REPO_ROOT/apps/web"
+OUT="$SCRIPT_DIR/backup-verify.out"
 mkdir -p "$(dirname "$OUT")"
+
+# --- configuration gate: refuse to run when configuration is missing ---------
+if [ -n "${SANAD_LOCAL_DB_URL:-}" ]; then
+  URL=$SANAD_LOCAL_DB_URL
+elif [ -n "${SANAD_LOCAL_DB_URL_FILE:-}" ]; then
+  [ -r "$SANAD_LOCAL_DB_URL_FILE" ] || { echo "REFUSED: SANAD_LOCAL_DB_URL_FILE is set but not readable." >&2; exit 2; }
+  URL=$(tr -d '\n' < "$SANAD_LOCAL_DB_URL_FILE")
+elif [ -r "$REPO_ROOT/.local/local-db-url.txt" ]; then
+  URL=$(tr -d '\n' < "$REPO_ROOT/.local/local-db-url.txt")
+else
+  echo "REFUSED: isolated-local-DB configuration missing. Set SANAD_LOCAL_DB_URL or SANAD_LOCAL_DB_URL_FILE (default: $REPO_ROOT/.local/local-db-url.txt)." >&2
+  exit 2
+fi
+
+# --- production guard: loopback hosts only, isolated local DB names only ----
+DB_HOST=$(sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://##; s#^[^@/]*@##; s#/.*##; s/:[0-9]+$//' <<<"$URL" | tr -d '[]')
+DB_NAME=${URL##*/}; DB_NAME=${DB_NAME%%\?*}
+case "$DB_HOST" in
+  127.0.0.1|::1|localhost) : ;;
+  *) echo "REFUSED: configured host is not an isolated loopback host (production databases are never touched)." >&2; exit 3 ;;
+esac
+case "$DB_NAME" in
+  snad_local|snad_test|snad_restore|snad_restore_test) : ;;
+  *) echo "REFUSED: configured database is outside the isolated local allow-list." >&2; exit 3 ;;
+esac
+
+# --- dependency preflight (fail fast, before touching any database) ---------
+for BIN in psql pg_dump pg_restore node; do
+  command -v "$BIN" >/dev/null 2>&1 || { echo "REFUSED: $BIN not found on PATH." >&2; exit 2; }
+done
+[ -d "$APP_ROOT/node_modules/@prisma/client" ] || { echo "REFUSED: $APP_ROOT/node_modules/@prisma/client missing — run npm install in apps/web first." >&2; exit 2; }
 
 echo "=== 1) BACKUP (pg_dump custom format) ==="
 pg_dump "$URL" --format=custom --file /tmp/snad_local_backup.dump --no-owner 2>&1
@@ -20,7 +64,7 @@ psql "$PSQL_URL_BASE/postgres" -c "DROP DATABASE IF EXISTS snad_restore_test;" -
 pg_restore --dbname="$PSQL_URL_BASE/snad_restore_test" --no-owner --exit-on-error /tmp/snad_local_backup.dump 2>&1 | head -5 || true
 
 echo "=== 4) ROW-COUNT COMPARISON (source vs restored) ==="
-for DB in snad_local snad_restore_test; do
+for DB in "$DB_NAME" snad_restore_test; do
   psql "$PSQL_URL_BASE/$DB" -t -A -F' ' <<'SQL' > "/tmp/counts-$DB.txt"
 SELECT 'tenant', count(*) FROM "Tenant"
 UNION ALL SELECT 'user', count(*) FROM "User"
@@ -44,12 +88,12 @@ UNION ALL SELECT 'siteSetting', count(*) FROM "SiteSetting"
 ORDER BY 1;
 SQL
 done
-if diff -u /tmp/counts-snad_local.txt /tmp/counts-snad_restore_test.txt > /tmp/counts.diff; then
+if diff -u "/tmp/counts-$DB_NAME.txt" /tmp/counts-snad_restore_test.txt > /tmp/counts.diff; then
   echo "ROW_COUNTS_MATCH=YES"
 else
   echo "ROW_COUNTS_MATCH=NO"; cat /tmp/counts.diff | head -10
 fi
-paste /tmp/counts-snad_local.txt | head -20
+paste "/tmp/counts-$DB_NAME.txt" | head -20
 
 echo "=== 5) KEY RECORDS SURVIVED RESTORE ==="
 psql "$PSQL_URL_BASE/snad_restore_test" -t -A <<'SQL'
@@ -72,8 +116,8 @@ SELECT 'check_constraints=' || count(*) FROM pg_constraint WHERE contype = 'c';
 SQL
 
 echo "=== 8) RESTORED DB RUNNABLE (prisma client query) ==="
-cd /home/z/my-project/apps/web
-set -a; . ./.env; set +a
+cd "$APP_ROOT"
+if [ -f "$APP_ROOT/.env" ]; then set -a; . "$APP_ROOT/.env"; set +a; fi
 DATABASE_URL="$PSQL_URL_BASE/snad_restore_test" DIRECT_URL="$PSQL_URL_BASE/snad_restore_test" node -e "
 const {PrismaClient}=require('@prisma/client');const p=new PrismaClient();
 (async()=>{const t=await p.tenant.count();const pr=await p.product.count();
