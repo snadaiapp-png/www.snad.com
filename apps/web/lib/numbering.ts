@@ -41,11 +41,27 @@ async function bootstrapCounter(tenantId: string, counter: Counter): Promise<voi
     : counter === 'quote' ? await prisma.quotation.count({ where: { tenantId } })
     : counter === 'invoice' ? await prisma.invoice.count({ where: { tenantId } })
     : await prisma.ticket.count({ where: { tenantId } });
-  await prisma.docCounter.upsert({
-    where: { tenantId_counter: { tenantId, counter } },
-    create: { tenantId, counter, current: count },
-    update: {},
-  });
+  try {
+    await prisma.docCounter.upsert({
+      where: { tenantId_counter: { tenantId, counter } },
+      create: { tenantId, counter, current: count },
+      update: {},
+    });
+  } catch (e: unknown) {
+    const code = (e as { code?: string }).code;
+    if (code === 'P2002') {
+      // F5 (owner-authorized consolidated remediation) — cold-start race:
+      // several concurrent callers all saw the row missing (P2025) and all
+      // entered this bootstrap. DocCounter has exactly one unique key
+      // (@@unique([tenantId, counter])), so P2002 here can only mean a
+      // concurrent caller ALREADY created this row. The deterministic,
+      // bounded continuation is to return: the caller's loop retries the
+      // single-statement atomic UPDATE ... increment (which the database
+      // serializes). No random retry, no masking, no constraint/schema change.
+      return;
+    }
+    throw e;
+  }
 }
 
 export async function nextDocNumber(tenantId: string, counter: Counter): Promise<string> {
@@ -109,11 +125,27 @@ async function bootstrapRequestSequence(year: number): Promise<void> {
   }
   const anchor = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } });
   if (!anchor) throw new Error('DOC_COUNTER_NO_TENANT');
-  await prisma.docCounter.upsert({
-    where: { tenantId_counter: { tenantId: anchor.id, counter: `quoteRequest:${year}` } },
-    create: { tenantId: anchor.id, counter: `quoteRequest:${year}`, current: max },
-    update: {},
-  });
+  try {
+    await prisma.docCounter.upsert({
+      where: { tenantId_counter: { tenantId: anchor.id, counter: `quoteRequest:${year}` } },
+      create: { tenantId: anchor.id, counter: `quoteRequest:${year}`, current: max },
+      update: {},
+    });
+  } catch (e: unknown) {
+    const code = (e as { code?: string }).code;
+    if (code === 'P2002') {
+      // F5 (owner-authorized consolidated remediation) — cold-start race on
+      // the first concurrent requests of a new year (or after a counter-row
+      // loss): every caller saw P2025 and entered this bootstrap; the upsert
+      // is not a native ON CONFLICT on this connector, so losers surface
+      // P2002 on (tenantId, counter). P2002 here proves a concurrent caller
+      // ALREADY created the row — return and let the caller's bounded loop
+      // retry the atomic UPDATE ... increment. Deterministic, limited,
+      // no random retry, no masking, no constraint/schema change.
+      return;
+    }
+    throw e;
+  }
 }
 
 export async function nextRequestSequence(year: number): Promise<number> {
