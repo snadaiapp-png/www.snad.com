@@ -121,7 +121,7 @@ echo "=== 6) verify: FK constraints count + business invariants"
   SELECT 'orders_with_items=' || count(*) FROM \"Order\" o JOIN \"OrderItem\" i ON i.\"orderId\"=o.id;
   SELECT 'tickets_sn_tkt=' || count(*) FROM \"Ticket\" WHERE \"ticketNo\" LIKE 'SN-TKT-%';
   SELECT 'sessions=' || count(*) FROM \"Session\";
-  SELECT 'document_counters=' || count(*) FROM \"DocumentCounter\";"
+  SELECT 'document_counters=' || count(*) FROM \"DocCounter\";"
 
 echo "=== 7) app-level Prisma queries against the restored DB"
 DATABASE_URL="$RESTORE_URL" node -e "

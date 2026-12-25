@@ -83,7 +83,7 @@ UNION ALL SELECT 'cart', count(*) FROM "Cart"
 UNION ALL SELECT 'cartitem', count(*) FROM "CartItem"
 UNION ALL SELECT 'auditlog', count(*) FROM "AuditLog"
 UNION ALL SELECT 'session', count(*) FROM "Session"
-UNION ALL SELECT 'cmspage', count(*) FROM "CMSPage"
+UNION ALL SELECT 'cmspage', count(*) FROM "CmsPage"
 UNION ALL SELECT 'siteSetting', count(*) FROM "SiteSetting"
 ORDER BY 1;
 SQL
@@ -97,7 +97,7 @@ paste "/tmp/counts-$DB_NAME.txt" | head -20
 
 echo "=== 5) KEY RECORDS SURVIVED RESTORE ==="
 psql "$PSQL_URL_BASE/snad_restore_test" -t -A <<'SQL'
-SELECT 'order_SO-1052=' || count(*) FROM "Order" WHERE number = 'SO-1052';
+SELECT 'order_SO-1052=' || count(*) FROM "Order" WHERE "orderNo" = 'SO-1052';
 SELECT 'quoterequest_SN-Q-2026-000003=' || count(*) FROM "QuoteRequest" WHERE "requestId" = 'SN-Q-2026-000003';
 SQL
 
