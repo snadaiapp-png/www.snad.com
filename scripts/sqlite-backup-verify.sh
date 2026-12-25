@@ -16,7 +16,10 @@ APP_ROOT="$REPO_ROOT/apps/web"
 BACKUP_DIR="${SANAD_BACKUP_DIR:-/tmp/sqlite-backup-test}"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 BACKUP_DB="$BACKUP_DIR/snad-dev-$STAMP.db"
-export SANAD_BACKUP_DB
+# D2 (owner-authorized remediation): SANAD_BACKUP_DB must carry the backup path —
+# the previous `export SANAD_BACKUP_DB` exported an UNSET variable, so stage 2
+# executed `VACUUM INTO ''` and the tool died with exit 2.
+export SANAD_BACKUP_DB="$BACKUP_DB"
 
 # --- configuration gate: refuse to run when configuration is missing ---------
 [ -f "$APP_ROOT/.env" ] || { echo "REFUSED: $APP_ROOT/.env is missing (dev SQLite DATABASE_URL not configured)." >&2; exit 2; }
