@@ -69,3 +69,73 @@ export async function nextDocNumber(tenantId: string, counter: Counter): Promise
   // unreachable in practice; keeps TypeScript happy
   throw new Error('DOC_COUNTER_UNAVAILABLE');
 }
+
+// ---------------------------------------------------------------------------
+// V4.1 D3 (owner-authorized remediation) — atomic GLOBAL sequence for the
+// public QuoteRequest reference (SN-Q-YYYY-######), replacing the racy
+// count()+1 scheme in quote-engine.ts.
+//
+// Why GLOBAL and not per-tenant: QuoteRequest.requestId carries a GLOBAL unique
+// index (prisma/migrations/20251222000000_init/migration.sql:998
+// "QuoteRequest_requestId_key"), unlike SO-/QT-/INV-/TK- numbers which are
+// @@unique([tenantId, …]). A per-tenant sequence would allocate the same number
+// in two different tenants and fail with P2002. The correct numbering scope
+// follows the constraint: one shared sequence per year. Sharing an integer
+// exposes nothing tenant-specific.
+//
+// Mechanism = the approved DocCounter primitive (same shape as nextDocNumber):
+// a single UPDATE … increment on ONE deterministic row — anchor tenant = oldest
+// tenant by createdAt, counter key = "quoteRequest:<year>" — the database
+// serializes concurrent increments, so concurrent callers always receive
+// distinct values. No random retry: the only retry is bounded and deterministic
+// (P2025 missing row → bootstrap → retry); P2002 and every other error
+// propagate unhidden.
+// ---------------------------------------------------------------------------
+
+async function bootstrapRequestSequence(year: number): Promise<void> {
+  // Continuity with pre-existing numbers: seed the missing row from the HIGHEST
+  // existing sequence for the year (not the row count), so pre-existing
+  // requestId values — including historical gaps from the old racy scheme —
+  // are never reused.
+  const prefix = `SN-Q-${year}-`;
+  const rows = await prisma.quoteRequest.findMany({
+    where: { requestId: { startsWith: prefix } },
+    select: { requestId: true },
+  });
+  let max = 0;
+  for (const r of rows) {
+    const n = Number.parseInt(r.requestId.slice(prefix.length), 10);
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  const anchor = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } });
+  if (!anchor) throw new Error('DOC_COUNTER_NO_TENANT');
+  await prisma.docCounter.upsert({
+    where: { tenantId_counter: { tenantId: anchor.id, counter: `quoteRequest:${year}` } },
+    create: { tenantId: anchor.id, counter: `quoteRequest:${year}`, current: max },
+    update: {},
+  });
+}
+
+export async function nextRequestSequence(year: number): Promise<number> {
+  const key = `quoteRequest:${year}`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const anchor = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } });
+      if (!anchor) throw new Error('DOC_COUNTER_NO_TENANT');
+      const row = await prisma.docCounter.update({
+        where: { tenantId_counter: { tenantId: anchor.id, counter: key } },
+        data: { current: { increment: 1 } },
+      });
+      return row.current;
+    } catch (e: unknown) {
+      const code = (e as { code?: string }).code;
+      if (code === 'P2025') {
+        // missing row (first use for this year) — bootstrap, then retry
+        await bootstrapRequestSequence(year);
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error('DOC_COUNTER_UNAVAILABLE');
+}
