@@ -72,6 +72,23 @@ if (!['snad_local', 'snad_test', 'snad_restore', 'snad_restore_test'].includes(d
 }
 
 const { Client } = resolvePg();
+// F8: independent operation permission — the verify operation must be
+// explicitly authorized before any connection is attempted.
+const ALLOW = (process.env.SANAD_DB_TOOL_ALLOW || '').split(',').filter(Boolean);
+if (!ALLOW.includes('verify')) {
+  console.error('REFUSED: operation \'verify\' is not authorized for this tool (set SANAD_DB_TOOL_ALLOW=verify).');
+  process.exit(3);
+}
+// Least privilege (§9): the data-move phase sets session_replication_role =
+// replica — a SUPERUSER-only parameter. This verification-only tool therefore
+// REQUIRES the isolated testbed's Test Administration identity and refuses
+// every other identity fail-closed, so the application identity is never
+// elevated for test tooling and the tool never runs with mixed privileges.
+const urlUser = decodeURIComponent(parsed.username || '');
+if (!urlUser || urlUser !== 'postgres') {
+  console.error('REFUSED: this verification tool requires the Test Administration identity of the isolated testbed (session_replication_role is SUPERUSER-only); restricted identities are refused before any connection. The application role is never granted this privilege.');
+  process.exit(2);
+}
 const ADMIN_URL = SRC_URL.replace(/\/[^/?]+(\?.*)?$/, '/postgres');
 const RESTORE_DB = 'snad_restore_test';
 const RESTORE_URL = SRC_URL.replace(/\/[^/?]+(\?.*)?$/, '/' + RESTORE_DB);
@@ -85,6 +102,7 @@ async function connect(url) {
 
 async function main() {
   const report = [];
+  const requiredMissing = [];
   const src = await connect(SRC_URL);
 
   // ---- 1) enumerate tables + counts
@@ -107,7 +125,15 @@ async function main() {
     dump.tables[t.table_name] = rows;
   }
   fs.writeFileSync(DUMP_FILE, JSON.stringify(dump));
-  report.push(`DUMP_BYTES=${fs.statSync(DUMP_FILE).size}`);
+  const dumpBytes = fs.statSync(DUMP_FILE).size;
+  report.push(`DUMP_BYTES=${dumpBytes}`);
+  // F3/F4: an empty or row-less dump can never prove a restore — fail here.
+  if (dumpBytes === 0 || totalRows === 0) {
+    report.push('FATAL: dump is empty or the source has zero rows — verification cannot proceed');
+    console.log(report.join('\n'));
+    console.log('BACKUP_RESTORE_VERDICT=FAIL');
+    process.exit(1);
+  }
 
   // ---- 3) fresh database
   const admin = await connect(ADMIN_URL);
@@ -154,6 +180,24 @@ async function main() {
 
   // ---- 6) row-count comparison (exclude Prisma bookkeeping table: fresh-DB
   // migrations legitimately record a superset of the source's migration rows)
+  // F3/F4 additions: table-set equality + required key columns on the
+  // destination, before any count comparison can be trusted.
+  const { rows: dstTables } = await dst.query(
+    `SELECT table_name FROM information_schema.tables
+     WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name`);
+  const srcSet = tables.map(t => t.table_name).filter(t => t !== '_prisma_migrations').sort();
+  const dstSet = dstTables.map(t => t.table_name).filter(t => t !== '_prisma_migrations').sort();
+  const onlySrc = srcSet.filter(t => !dstSet.includes(t));
+  const onlyDst = dstSet.filter(t => !srcSet.includes(t));
+  report.push(`TABLE_SET_MATCH=${onlySrc.length === 0 && onlyDst.length === 0 ? 'YES' : 'NO'}`);
+  if (onlySrc.length) report.push(`TABLES_MISSING_ON_DESTINATION=${onlySrc.join(',')}`);
+  if (onlyDst.length) report.push(`TABLES_EXTRA_ON_DESTINATION=${onlyDst.join(',')}`);
+  for (const [tbl, col] of [['Order', 'orderNo'], ['QuoteRequest', 'requestId'], ['Quotation', 'quoteNo'], ['DocCounter', 'current']]) {
+    const { rows: cols } = await dst.query(
+      `SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name=$2`, [tbl, col]);
+    report.push(`REQUIRED_COLUMN ${tbl}.${col}=${cols[0].n >= 1 ? 'present' : 'MISSING'}`);
+    if (cols[0].n < 1) { requiredMissing.push(`${tbl}.${col}`); }
+  }
   let countMismatch = 0;
   for (const t of tables) {
     if (t.table_name === '_prisma_migrations') continue;
@@ -191,7 +235,9 @@ async function main() {
   report.push(`CONSTRAINTS pks=${cc.pks} fks=${cc.fks} uniqs=${cc.uniqs}`);
 
   // ---- 10) restored DB runnable via app Prisma client (env-based URL; error
-  // messages sanitized so the local DB password never reaches output)
+  // messages sanitized so the local DB password never reaches output).
+  // F4: RUNNABLE=NO is a real failure, not an informational note.
+  let runnable = false;
   try {
     process.env.DATABASE_URL = RESTORE_URL;
     const { PrismaClient } = require(path.join(APP_ROOT, 'node_modules', '@prisma', 'client'));
@@ -200,14 +246,23 @@ async function main() {
     const products = await p.product.count();
     await p.$disconnect();
     report.push(`RESTORED_DB_RUNNABLE=YES tenants=${tenants} products=${products}`);
+    runnable = true;
   } catch (e) {
     report.push('RESTORED_DB_RUNNABLE=NO ' + e.message.replace(/:\/\/[^@]*@/, '://***@').slice(0, 120));
   }
 
   await dst.end();
-  const pass = countMismatch === 0 && orph.rows[0].orphans === 0 && k.order_so1050 === 1 && k.qr_snq1 === 1 && k.qt_2083 === 1;
+  // F4: the exit contract is honest — PASS only when every mandatory check
+  // passed; PARTIAL or FAIL exits non-zero (the old VERDICT=PARTIAL + exit 0
+  // vacuous path is closed).
+  const pass = countMismatch === 0 && orph.rows[0].orphans === 0
+    && k.order_so1050 === 1 && k.qr_snq1 === 1 && k.qt_2083 === 1
+    && onlySrc.length === 0 && onlyDst.length === 0
+    && requiredMissing.length === 0 && runnable;
+  const verdict = pass ? 'PASS' : (requiredMissing.length || onlySrc.length || onlyDst.length ? 'FAIL' : 'PARTIAL');
   console.log(report.join('\n'));
-  console.log('BACKUP_RESTORE_VERDICT=' + (pass ? 'PASS' : 'PARTIAL'));
+  console.log('BACKUP_RESTORE_VERDICT=' + verdict);
+  process.exit(pass ? 0 : 1);
 }
 
 main().catch(e => { console.error('FATAL', e.message); process.exit(1); });
