@@ -141,6 +141,20 @@ model NumberScopeState {
   @@index([tenantId])
 }
 
+// RF-2 HARDENING — Migration privilege closure gate (§8).
+// Records whether the one-time migrator→ledger-owner membership was handed
+// back at migration end. status=OPEN blocks release adoption; only
+// rf2_close_migration_gate() can close it, and only while no temporary
+// membership survives. The application has NO privileges on this table —
+// status is exposed read-only through rf2_migration_gate_status().
+model NumberMigrationGate {
+  gate      String   @id // e.g. TEMPORARY_MEMBERSHIP
+  status    String   @default("OPEN") // OPEN | CLOSED
+  reason    String?
+  evidence  Json? // held memberships + timestamps (JSONB column)
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
 // ---------- Commerce ----------
 
 model Customer {

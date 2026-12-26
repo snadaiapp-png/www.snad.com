@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { ZodType, ZodTypeDef } from 'zod';
 import { AuthError } from '@/lib/auth/session';
+import { NumberScopeUnverifiedError } from '@/lib/numbering';
+import { RestoreGateError } from '@/lib/dr/restore-gate';
 
 export function ok(data: unknown, init?: number) {
   return NextResponse.json({ ok: true, data }, { status: init ?? 200 });
@@ -27,6 +29,22 @@ export async function parseBody<T>(req: Request, schema: ZodType<T, ZodTypeDef, 
 export function handleApiError(e: unknown) {
   if (e instanceof AuthError) {
     return fail(e.status, e.message);
+  }
+  // §9 (audit A4): the fail-closed numbering refusals are SAFE, well-defined
+  // states — they map to 503 (Retry-After) instead of a generic 500 so that
+  // monitoring distinguishes "loud, protected, wait-and-retry" from a real
+  // internal error. The refusal itself is never softened: no number is
+  // issued, the scope state is untouched, and reconciliation stays an
+  // administration-only operation.
+  if (e instanceof NumberScopeUnverifiedError) {
+    const res = fail(503, 'NUMBER_SCOPE_UNVERIFIED', { kind: e.kind, scope: e.scope, reason: e.reason });
+    res.headers.set('Retry-After', '2');
+    return res;
+  }
+  if (e instanceof RestoreGateError) {
+    const res = fail(503, 'RESTORE_GATE_REFUSED', { kind: e.kind, scope: e.scope, reason: e.reason });
+    res.headers.set('Retry-After', '30');
+    return res;
   }
   console.error('[api] unhandled error:', e);
   return fail(500, 'INTERNAL_ERROR');

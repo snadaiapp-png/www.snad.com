@@ -54,3 +54,27 @@ Every invariant below is enforced by a database mechanism (not application disci
 ## Residual (disclosed, not guaranteed)
 
 No mechanism inside one database can protect against a full-DB rollback that also erases the ledger. With the backup-manifest discipline (DISASTER-RECOVERY-REPORT.md) the restored state is forced fail-closed and reconciled to the manifest HWM — zero reuse under the procedure. When **all** history sources are lost (no manifest + all evidence deleted), no guarantee exists; STATE_LOST_EMPTY records exactly what happens, honestly.
+
+## I10 — §3 Scope-level serialization (RF-2 HARDENING)
+
+- Enforcer: every allocator takes `pg_advisory_xact_lock(hashtextextended('rf2:alloc:'|kind|':'|scope))` BEFORE the state lookup — scope lookup, historical-evidence check, virgin provisioning and ledger allocation can no longer interleave inside one scope; the lock is acquired first (fixed ordering, no deadlock cycle) and released at commit; different scopes never contend.
+- Evidence: the baseline reproduced 6–22 transient `NUMBER_SCOPE_UNVERIFIED` refusals in 40-way virgin-tenant races (RAW-TEST-LOGS/RFH-CHAR-01); at the hardened head the same 40-way and HTTP 20/50/100 multi-instance cold bursts produce zero refusals (RAW-TEST-LOGS/RFH-CONC-*, RFH-COLD-*).
+
+## I11 — §6 Tenant isolation of ledger reads (RF-2 HARDENING)
+
+- Enforcer: `sanad_app` has NO direct privilege on `NumberLedger`/`NumberScopeState` (baseline `rf2_app_all USING(true)` read policy dropped + grants revoked). Scoped verdict metadata is available only through `rf2_scope_gate(kind, scope)` — the caller supplies its own session-derived scope; SN-Q year scopes return their own verdict without exposing any tenant data.
+- Evidence: baseline `sanad_app` read 30 foreign ledger rows + 5 scope states (RAW-TEST-LOGS/RFH-CHAR-05); hardened head: permission denied (RAW-TEST-LOGS/RFH-SECDEF-*).
+
+## I12 — §4 Automatic fail-closed restore gate (RF-2 HARDENING)
+
+- Enforcer: monotonic HMAC-signed reference outside the DB consulted on every allocation; ref.hwm > db.hwm ⇒ RESTORE_PENDING refusal — automatic, mandatory, restart-persistent, on every instance; lifted only by privileged reconciliation (validated manifest; reference raised with the DB).
+- Evidence: baseline restore + restart re-issued SO-1044 without any operator step (RFH-CHAR-09) and a stale manifest reconciled to re-issue SO-1045 (RFH-CHAR-10); hardened head refuses automatically and resumes strictly above the newest manifest HWM after `mark`+`apply` (RAW-TEST-LOGS/RFH-DR-*) with missing/stale/tampered/foreign/UNVERIFIED/replayed manifests all refused (RFH-MANIFEST-*).
+
+## I13 — §8 Migration privilege closure gate (RF-2 HARDENING)
+
+- Enforcer: the migration attempts the one-time membership self-REVOKE, re-checks, and records the verdict in `NumberMigrationGate`: OPEN ⇒ release adoption BLOCKED; `rf2_close_migration_gate()` (Test Administration path) refuses to close while `sanad_migrator`/`sanad_tool` memberships persist.
+- Evidence: PG17 grantor-only REVOKE failure observed on the baseline (self-revoke is a no-op warning; RAW-TEST-LOGS/RFH-CHAR-12); hardened head: deploy with lingering membership leaves the gate OPEN and the adoption check fails; the grantor REVOKE + `rf2_close_migration_gate()` closes it (RAW-TEST-LOGS/RFH-MIG-*).
+
+## Residual (disclosed, not guaranteed)
+
+No mechanism inside one database can protect against a full-DB rollback that also erases the ledger. With the automatic restore gate (external reference) + signed-manifest reconciliation (DISASTER-RECOVERY-REPORT.md §6) a rollback is detected automatically and the restored state is forced fail-closed until reconciliation — zero reuse under the procedure. When **all** history sources are lost together (reference + manifests + all in-DB evidence), no guarantee exists; STATE_LOST_EMPTY records exactly what happens, honestly.

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { evaluateRestoreGate, peekReference, recordAllocation, RestoreGateError } from '@/lib/dr/restore-gate';
 
 type Counter = 'order' | 'quote' | 'invoice' | 'ticket';
 
@@ -82,9 +83,31 @@ type RequestAllocatorRow = { out_seq: number; out_request_id: string | null };
 
 export async function nextDocNumber(tenantId: string, counter: Counter): Promise<string> {
   for (let attempt = 0; attempt < 3; attempt++) {
+    // §4 fail-closed restore gate: refuse while the external reference proves
+    // the database was rolled back. Reference is read BEFORE the DB HWM
+    // (ordering contract on evaluateRestoreGate — no false positives under
+    // concurrency).
+    const refInfo = peekReference();
+    const gate = await scopeGateRow(counter, tenantId);
+    const verdict = evaluateRestoreGate(counter, tenantId, refInfo, gate?.out_hwm ?? null);
+    if (!verdict.ok) throw new RestoreGateError(counter, tenantId, verdict.reason);
     // One $queryRaw call = one database transaction: counter increment +
-    // NumberLedger insert commit together (RF-2 atomicity requirement).
-    const rows: AllocatorRow[] = await prisma.$queryRaw<AllocatorRow[]>`SELECT * FROM allocate_doc_number(${counter}::text, ${tenantId}::text)`;
+    // NumberLedger insert commit together (RF-2 atomicity requirement). The
+    // allocator serializes the whole numbering scope internally (advisory
+    // lock) — cold-start provisioning can no longer race.
+    let rows: AllocatorRow[];
+    try {
+      rows = await prisma.$queryRaw<AllocatorRow[]>`SELECT * FROM allocate_doc_number(${counter}::text, ${tenantId}::text)`;
+    } catch (e) {
+      // §9 (audit A4): the allocator's fail-closed gate RAISE is a typed, safe,
+      // non-corrupting state — surface it as NumberScopeUnverifiedError so the
+      // API edge maps it to 503 + Retry-After instead of a generic 500.
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes('NUMBER_SCOPE_UNVERIFIED')) {
+        throw new NumberScopeUnverifiedError(counter, tenantId, 'NUMBER_SCOPE_UNVERIFIED');
+      }
+      throw e;
+    }
     const r = rows[0];
     if (!r) throw new Error('DOC_ALLOCATOR_EMPTY_RESULT');
     if (r.out_seq === -1) continue; // ledger-held — allocator raised the counter to the ledger HWM in the same call
@@ -95,10 +118,22 @@ export async function nextDocNumber(tenantId: string, counter: Counter): Promise
     const number = formatDocNumber(counter, r.out_seq);
     // Defense in depth: the app-side format must equal the allocator's number.
     if (r.out_number !== number) throw new Error('DOC_ALLOCATOR_FORMAT_MISMATCH');
+    recordAllocation(counter, tenantId, r.out_seq, number);
     return number;
   }
   // bounded budget exhausted (pathological counter state) — loud failure, no masking
   throw new Error('DOC_COUNTER_UNAVAILABLE');
+}
+
+/**
+ * §4: scoped verdict metadata via the SECURITY DEFINER read primitive
+ * (rf2_scope_gate) — the app has no direct SELECT on the ledger tables.
+ * Returns null when the scope has no state row yet.
+ */
+type GateRow = { out_status: string | null; out_hwm: number | null };
+async function scopeGateRow(kind: string, scope: string): Promise<GateRow | null> {
+  const rows: GateRow[] = await prisma.$queryRaw<GateRow[]>`SELECT * FROM rf2_scope_gate(${kind}::text, ${scope}::text)`;
+  return rows[0] ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,7 +146,22 @@ export async function nextDocNumber(tenantId: string, counter: Counter): Promise
 // ---------------------------------------------------------------------------
 export async function nextRequestSequence(year: number): Promise<number> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const rows: RequestAllocatorRow[] = await prisma.$queryRaw<RequestAllocatorRow[]>`SELECT * FROM allocate_request_number(${year}::int)`;
+    // §4 fail-closed restore gate (SN-Q scopes are global year scopes);
+    // reference BEFORE database (ordering contract)
+    const refInfo = peekReference();
+    const gate = await scopeGateRow('quoteRequest', String(year));
+    const verdict = evaluateRestoreGate('quoteRequest', String(year), refInfo, gate?.out_hwm ?? null);
+    if (!verdict.ok) throw new RestoreGateError('quoteRequest', String(year), verdict.reason);
+    let rows: RequestAllocatorRow[];
+    try {
+      rows = await prisma.$queryRaw<RequestAllocatorRow[]>`SELECT * FROM allocate_request_number(${year}::int)`;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes('NUMBER_SCOPE_UNVERIFIED')) {
+        throw new NumberScopeUnverifiedError('quoteRequest', String(year), 'NUMBER_SCOPE_UNVERIFIED');
+      }
+      throw e;
+    }
     const r = rows[0];
     if (!r) throw new Error('DOC_ALLOCATOR_EMPTY_RESULT');
     if (r.out_seq === -1) continue;
@@ -123,6 +173,7 @@ export async function nextRequestSequence(year: number): Promise<number> {
     // verify it matches the app-side convention before returning the sequence.
     const expected = `SN-Q-${year}-${String(r.out_seq).padStart(6, '0')}`;
     if (r.out_request_id !== expected) throw new Error('DOC_ALLOCATOR_FORMAT_MISMATCH');
+    recordAllocation('quoteRequest', String(year), r.out_seq, r.out_request_id);
     return r.out_seq;
   }
   throw new Error('DOC_COUNTER_UNAVAILABLE');
