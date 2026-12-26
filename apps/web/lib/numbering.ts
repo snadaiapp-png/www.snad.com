@@ -1,5 +1,10 @@
 import { prisma } from '@/lib/db';
 import { evaluateRestoreGate, peekReference, recordAllocation, RestoreGateError } from '@/lib/dr/restore-gate';
+import { Prisma } from '@prisma/client';
+
+// re-exported for API edges that need to raise the external reference after a
+// transactional commit (NB-1 conversion)
+export { recordAllocation };
 
 type Counter = 'order' | 'quote' | 'invoice' | 'ticket';
 
@@ -81,23 +86,32 @@ export class NumberScopeUnverifiedError extends Error {
 type AllocatorRow = { out_seq: number; out_number: string | null };
 type RequestAllocatorRow = { out_seq: number; out_request_id: string | null };
 
-export async function nextDocNumber(tenantId: string, counter: Counter): Promise<string> {
+/**
+ * The allocator protocol against ANY Prisma client handle — the global client
+ * (standalone call = its own single-statement transaction, the RF-2 pattern)
+ * or an interactive-transaction client (NB-1 conversion: the allocator JOINS
+ * the caller's transaction, so counter+ledger+document+claim commit or roll
+ * back as ONE unit). The SECURITY DEFINER allocator takes its per-scope
+ * advisory lock first (transaction-scoped) and never commits internally, so
+ * both modes satisfy the atomicity contract. Lock order in the transaction
+ * mode: caller locks (request) → allocator locks (numbering scope) — never
+ * nested in reverse anywhere → deadlock-free.
+ */
+type RawClient = { $queryRaw: Prisma.TransactionClient['$queryRaw'] };
+
+export async function nextDocNumberWith(client: RawClient, tenantId: string, counter: Counter): Promise<{ number: string; seq: number }> {
   for (let attempt = 0; attempt < 3; attempt++) {
     // §4 fail-closed restore gate: refuse while the external reference proves
     // the database was rolled back. Reference is read BEFORE the DB HWM
     // (ordering contract on evaluateRestoreGate — no false positives under
     // concurrency).
     const refInfo = peekReference();
-    const gate = await scopeGateRow(counter, tenantId);
+    const gate = await scopeGateRowWith(client, counter, tenantId);
     const verdict = evaluateRestoreGate(counter, tenantId, refInfo, gate?.out_hwm ?? null);
     if (!verdict.ok) throw new RestoreGateError(counter, tenantId, verdict.reason);
-    // One $queryRaw call = one database transaction: counter increment +
-    // NumberLedger insert commit together (RF-2 atomicity requirement). The
-    // allocator serializes the whole numbering scope internally (advisory
-    // lock) — cold-start provisioning can no longer race.
     let rows: AllocatorRow[];
     try {
-      rows = await prisma.$queryRaw<AllocatorRow[]>`SELECT * FROM allocate_doc_number(${counter}::text, ${tenantId}::text)`;
+      rows = await client.$queryRaw<AllocatorRow[]>`SELECT * FROM allocate_doc_number(${counter}::text, ${tenantId}::text)`;
     } catch (e) {
       // §9 (audit A4): the allocator's fail-closed gate RAISE is a typed, safe,
       // non-corrupting state — surface it as NumberScopeUnverifiedError so the
@@ -118,11 +132,16 @@ export async function nextDocNumber(tenantId: string, counter: Counter): Promise
     const number = formatDocNumber(counter, r.out_seq);
     // Defense in depth: the app-side format must equal the allocator's number.
     if (r.out_number !== number) throw new Error('DOC_ALLOCATOR_FORMAT_MISMATCH');
-    recordAllocation(counter, tenantId, r.out_seq, number);
-    return number;
+    return { number, seq: r.out_seq };
   }
   // bounded budget exhausted (pathological counter state) — loud failure, no masking
   throw new Error('DOC_COUNTER_UNAVAILABLE');
+}
+
+export async function nextDocNumber(tenantId: string, counter: Counter): Promise<string> {
+  const { number, seq } = await nextDocNumberWith(prisma, tenantId, counter);
+  recordAllocation(counter, tenantId, seq, number);
+  return number;
 }
 
 /**
@@ -131,8 +150,8 @@ export async function nextDocNumber(tenantId: string, counter: Counter): Promise
  * Returns null when the scope has no state row yet.
  */
 type GateRow = { out_status: string | null; out_hwm: number | null };
-async function scopeGateRow(kind: string, scope: string): Promise<GateRow | null> {
-  const rows: GateRow[] = await prisma.$queryRaw<GateRow[]>`SELECT * FROM rf2_scope_gate(${kind}::text, ${scope}::text)`;
+async function scopeGateRowWith(client: RawClient, kind: string, scope: string): Promise<GateRow | null> {
+  const rows: GateRow[] = await client.$queryRaw<GateRow[]>`SELECT * FROM rf2_scope_gate(${kind}::text, ${scope}::text)`;
   return rows[0] ?? null;
 }
 
@@ -149,7 +168,7 @@ export async function nextRequestSequence(year: number): Promise<number> {
     // §4 fail-closed restore gate (SN-Q scopes are global year scopes);
     // reference BEFORE database (ordering contract)
     const refInfo = peekReference();
-    const gate = await scopeGateRow('quoteRequest', String(year));
+    const gate = await scopeGateRowWith(prisma, 'quoteRequest', String(year));
     const verdict = evaluateRestoreGate('quoteRequest', String(year), refInfo, gate?.out_hwm ?? null);
     if (!verdict.ok) throw new RestoreGateError('quoteRequest', String(year), verdict.reason);
     let rows: RequestAllocatorRow[];
