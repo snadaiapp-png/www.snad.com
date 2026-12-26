@@ -23,6 +23,10 @@ async function main() {
     prisma.storeEvent.deleteMany(), prisma.wishlistItem.deleteMany(), prisma.review.deleteMany(),
     prisma.productVideo.deleteMany(), prisma.productImage.deleteMany(), prisma.productRelation.deleteMany(),
     prisma.collectionItem.deleteMany(), prisma.collection.deleteMany(),
+    // RF-2: a demo reset is a FULL reset — the number ledger and scope states are
+    // wiped EXPLICITLY (auditable in code; never via a hidden FK cascade), and
+    // re-provisioned by the idempotent backfill at the end of this seed.
+    prisma.numberLedger.deleteMany(), prisma.numberScopeState.deleteMany(),
     prisma.docCounter.deleteMany(),
     prisma.quoteRequest.deleteMany(), prisma.offer.deleteMany(), prisma.coupon.deleteMany(),
     prisma.deliveryOption.deleteMany(), prisma.shippingMethod.deleteMany(), prisma.shippingZone.deleteMany(),
@@ -567,28 +571,33 @@ async function main() {
   }
   await prisma.storeEvent.createMany({ data: evRows });
 
-  // V4.1 §3 — DocCounter rows: atomic numbering continuity from seeded counts
-  const counters = ['order', 'quote', 'invoice', 'ticket'];
-  for (const t of await prisma.tenant.findMany({ select: { id: true } })) {
-    for (const counter of counters) {
-      const model = counter === 'order' ? prisma.order
-        : counter === 'quote' ? prisma.quotation
-        : counter === 'invoice' ? prisma.invoice
-        : prisma.ticket;
-      const current = await model.count({ where: { tenantId: t.id } });
-      await prisma.docCounter.upsert({
-        where: { tenantId_counter: { tenantId: t.id, counter } },
-        create: { tenantId: t.id, counter, current },
-        update: { current },
-      });
-    }
-  }
+  // RF-2 — DocCounter rows are NO LONGER seeded from counts. The count-based
+  // seeding was the RF-1-class defect (count ≠ highest allocated number), and
+  // under the ledger it would fabricate a cache value ABOVE the evidence and
+  // force a false UNVERIFIED verdict. The allocator bootstraps the runtime
+  // cache from ledger/state/document evidence on demand, and the idempotent
+  // backfill below provisions ledger + VERIFIED scope states from the seeded
+  // demo documents (the trusted evidence for a fresh demo reset).
 
   console.log('Seed complete:', {
     tenants: 3, users: 6, products: products.length + 2, customers: customers.length + 1,
     orders: orders.length, quotations: quotations.length, leads: leads.length, opportunities: opportunities.length,
     plans: 3, cmsPages: 1, socialLinks: 5, messages: 1,
   });
+
+  // RF-2 — provision the number ledger from the seeded evidence (idempotent
+  // backfill: live documents → NumberLedger rows + VERIFIED scope states with
+  // a real High-Water Mark). Requires the RF-2 migration to be deployed.
+  const backfill = await prisma.$queryRaw`SELECT rf2_backfill_scopes() AS report`;
+  const report = backfill[0]?.report ?? {};
+  console.log('RF-2 number ledger backfill:', {
+    verifiedScopes: report.verified ?? null,
+    unverifiedScopes: report.unverified ?? null,
+    anomalies: Array.isArray(report.anomalies) ? report.anomalies.length : 0,
+  });
+  if ((report.unverified ?? 0) > 0 || (Array.isArray(report.anomalies) && report.anomalies.length > 0)) {
+    console.warn('[seed] RF-2 backfill reported UNVERIFIED scopes/anomalies:', JSON.stringify(report));
+  }
 }
 
 main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());

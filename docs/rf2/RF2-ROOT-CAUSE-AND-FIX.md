@@ -1,0 +1,38 @@
+# SANAD V4.1 — RF-2 ROOT CAUSE AND FIX
+
+**PRE_FIX_HEAD:** `52133cda161bf299208e2678e71c5004daeb9b64` (RF-1 POST_FIX, restored from the RF-1 evidence bundle and independently verified in this run)
+**POST_FIX_HEAD:** recorded in `POST_FIX_HEAD`
+**Authorization:** RF-2 PERMANENT NUMBER INTEGRITY & ARCHITECTURAL REMEDIATION — schema modification + one new migration explicitly authorized, isolated local environment only.
+
+## 1. Root cause
+
+`DocCounter.current` is the ONLY allocation state — a mutable, row-deletable cache. Nothing records that a number was ever issued. Deleting documents and/or counter rows (demo reset, Test-Administration operations, restore-from-backup) destroys the only evidence, and the allocation mechanism then re-issues historical numbers: among live rows nothing collides (constraints hold, zero duplicates), but the number is silently re-used.
+
+**Reproduced on the PRE_FIX_HEAD in this run** (fresh evidence, not inherited):
+
+- `RAW-TEST-LOGS/RF2-CHARACTERIZATION-…/` — rebuilt the PRE tree from git (own dependencies from the committed lockfile), deployed ONLY the three PRE migrations to a dedicated isolated database (`snad_rf2_pre`; verified: migrations=3, ledger tables=0), seeded, created 10 orders (SO-1041..SO-1050) through the real API, deleted the highest order (SO-1050) AND its counter row → the very next allocation **re-issued SO-1050**.
+- `DELHIGH_COLD: allocation strictly above the deleted highest — FAIL — got=SO-1050 deleted=SO-1050`; `zero reuse across the full issuance history — FAIL — got=SO-1050`.
+
+This matches the RF-1 package's disclosed residual (`BLOCKERS-AND-RESIDUAL-RISKS.md`, `12-delhigh-cold-…/reuse-observation.json`) and closes it.
+
+## 2. Fix (one migration `20251226100000_rf2_number_ledger` + allocator call sites)
+
+1. **`NumberLedger`** — append-only record of every allocated number; database-level uniqueness `UNIQUE (kind, scope, seq)`; doc kinds `scope=tenantId` (matching the document constraints), SN-Q `scope='<year>'` (matching the GLOBAL requestId index). The ledger additionally records **burned** numbers (allocation committed, creation failed) — a fact no other table holds.
+2. **`NumberScopeState`** — per-scope integrity verdict + persistent High-Water Mark, advanced by every successful allocation in the same transaction; `UNVERIFIED` scopes refuse allocation (fail-closed).
+3. **SECURITY DEFINER allocators** (`allocate_doc_number`, `allocate_request_number`) owned by the NOLOGIN role `sanad_ledger_owner`: scope-state gate → evidence-maximum bootstrap `GREATEST(ledger, state.hwm, live-doc max)` (never count) → atomic counter increment → guard 1 (allocated ≤ known HWM → raise atomically, retry signal −1) → guard 2 (live document holds the number → mark UNVERIFIED, signal −2) → ledger INSERT + HWM advance. One `$queryRaw` call = one transaction: increment + record commit together; a crash can neither lose the record nor split it from the allocation.
+4. **Backfill** from real evidence only — live documents, AuditLog meta (document numbers recorded on app-path operations), SN-Q `requestId`; strict numeric formats; non-conforming numbers reported as anomalies, never invented; `DocCounter.current` above provable evidence → scope UNVERIFIED; all inserts `ON CONFLICT DO NOTHING` (idempotent, deterministic md5 ids).
+5. **Privilege separation (Section 8)** — `sanad_app`: SELECT-only on the two ledger tables (RLS policies, deny-by-default preserved), EXECUTE-only on the allocators + fail-closed anomaly reporter, all writes on `DocCounter` revoked, no SUPERUSER/CREATEDB/BYPASSRLS/ownership; `sanad_migrator` holds a one-time membership in `sanad_ledger_owner` (hand-back attempted by the migration's final statement; PostgreSQL 17's grantor-only revocation makes the closing `REVOKE` an explicit recorded Test-Administration step); `sanad_backup`/`sanad_auditor` read-only; no PUBLIC grants; functions harden `SET search_path = public` and whitelist kinds.
+6. **Call sites unchanged** — `nextDocNumber`/`nextRequestSequence` keep their signatures and bounded 3-attempt deterministic retry; `DOC_PREFIX`/`DOC_OFFSET`/`formatDocNumber` untouched; all five creation paths untouched; document UNIQUE constraints remain the persistence backstop.
+7. **Seed** — demo reset wipes ledger/state explicitly (never a hidden cascade) and re-provisions via the idempotent backfill; the count-based counter seeding (an RF-1-class defect: count ≠ highest allocated) is REMOVED — counters are a pure cache the allocator self-bootstraps.
+
+## 3. Proof of remediation (POST_FIX_HEAD)
+
+- **RF-2 closure scenarios (battery, real API paths):** DELHIGH + DELHIGH_COLD (deleted highest with counter intact/counter deleted → strictly above the deleted maximum, zero reuse across the full issuance history), LEDGER_ONLY (ALL documents + counter deleted → ledger alone continues the sequence above every issued number), LEDGER_LOST (ledger rows deleted → the persistent HWM holds the line), STATE_LOST (state+ledger+counter deleted, documents remain → allocation REFUSED loudly, nothing issued), SNQREISSUE (SN-Q: deleted highest + annual counter deleted → ledger prevents re-issue), ORIG re-test (RF-1 dataset: max_before=1055 count_before=15 deleted=5 count_after=10 max_after=1055 → exact SO-1056/SO-1057), GAPS/GAPS_COLD, STALE (counter forced below evidence → heals within the bounded budget, zero 500s), CONC 20/50/100 cold + CONCWARM (five types × 20) + INST (two instances × 50), RESTART (exact continuation, all five types), ROLLBACK (pre-allocation failure burns nothing; burned number provable in the ledger and never re-issued), CRASH (SIGKILL mid-burst → restart → every persisted document covered by the ledger, zero duplicates, continuation above every issued number), MULTITENANT (isolation + correct ledger scopes), ANNUAL (isolated faked clock: virgin year → 000001; 30 parallel → contiguous 000001..000030; return-to-present control), STATE_LOST_EMPTY (ALL sources destroyed → restart observed and recorded as DISCLOSED_RESIDUAL — never claimed away).
+- **DR (Section 7):** `RAW-TEST-LOGS/RF2-DR-…` — backup with manifest sidecar (dump SHA256 + per-scope HWM) → 5 newer allocations → restore of the OLD dump (full DB rollback; ledger rolled back with it) → with the manifest gate the restored state is UNVERIFIED and allocation is REFUSED → reconcile to the newest manifest HWM → allocation resumes exactly at `manifest_hwm+1` (SO-1049/SO-1050; the erased window SO-1044..SO-1048 is NEVER re-issued) → the SAME restore without the gate is demonstrated in a discarded scratch database and DOES re-issue SO-1044 (the reason the gate is mandatory).
+- **Least privilege:** app UPDATE/DELETE on ledger/state/counter all refused (`permission denied`); anomaly reporter usable only in the fail-closed direction; allocation/migration/backup/audit identities separated; bootstrap/role matrix recorded per run.
+- **Migration validation:** fresh empty database (deploy → objects created, zero scopes), populated database (deploy → backfill from evidence, VERIFIED states), backfill idempotency (re-run produces identical row counts and no mutations).
+
+## 4. What is NOT claimed
+
+- Numbers issued after the newest backup manifest, before a crash, cannot be proven by any in-DB mechanism; with the manifest discipline they are refused until reconciled to the newest available manifest; if no manifest covers them, the window is unprovable and no guarantee is claimed (STATE_LOST_EMPTY records the honest behavior).
+- An external durable HWM store would shrink the window to zero; per the authorization it is presented as a DESIGN ONLY recommendation in DISASTER-RECOVERY-REPORT.md and was NOT built or wired to production.
