@@ -91,7 +91,7 @@ export default function ProductsClient({ rtl, canCreate, canArchive }: { rtl: bo
       targetCustomerAr: p.targetCustomerAr ?? '', targetCustomerEn: p.targetCustomerEn ?? '',
       featuresAr: p.featuresAr || '[]', featuresEn: p.featuresEn || '[]', specs: p.specs || '[]',
       requirementsAr: p.requirementsAr ?? '', requirementsEn: p.requirementsEn ?? '',
-      price: p.price, offerPrice: p.offerPrice != null ? String(p.offerPrice) : '', vatRate: p.vatRate, stock: p.stock, weightKg: p.weightKg,
+      price: p.price, offerPrice: p.offerPrice != null ? String(p.offerPrice) : '', vatRate: Number(p.vatRate.toFixed(4)), stock: p.stock, weightKg: p.weightKg,
       licenseType: p.licenseType ?? 'NONE', subscriptionPeriod: p.subscriptionPeriod ?? 'NONE',
       warrantyAr: p.warrantyAr ?? '', warrantyEn: p.warrantyEn ?? '', supportAr: p.supportAr ?? '', supportEn: p.supportEn ?? '',
       trainingAr: p.trainingAr ?? '', trainingEn: p.trainingEn ?? '',

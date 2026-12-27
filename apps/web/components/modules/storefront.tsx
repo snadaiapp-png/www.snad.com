@@ -53,7 +53,7 @@ export function priceDisplay(card: { basePrice: number; effectivePrice: number; 
   return { main: `${f(card.effectivePrice)} ${symbol}`, was: card.savings > 0 ? `${f(card.basePrice)} ${symbol}` : null, save: card.savings > 0 ? `-${f(card.savingsPct)}%` : null };
 }
 
-export default function StorefrontClient({ d, locale, slug }: { d: Dict; locale: string; slug: string }) {
+export default function StorefrontClient({ d, locale, slug, demoData }: { d: Dict; locale: string; slug: string; demoData: boolean }) {
   const router = useRouter();
   const rtl = locale === 'ar';
   const [data, setData] = useState<Catalog | null>(null);
@@ -343,7 +343,13 @@ export default function StorefrontClient({ d, locale, slug }: { d: Dict; locale:
 
       <footer className="mt-10 border-t border-ink-100 bg-white py-6">
         <div className="mx-auto max-w-6xl px-4 text-center">
-          <p className="tiny-note">{d.common.paymentsOff}</p>
+          {/* V4.1 recovery FIX-01 — demo-data disclosure in the store footer.
+              Rendered only when the environment is actually serving seeded demo
+              data (server-computed signal in app/store/page.tsx, mirroring the
+              prisma/seed.mjs guard). A production environment with real
+              commercial data never shows this notice. */}
+          {demoData ? <p className="tiny-note">{d.common.demoDataWarning}</p> : null}
+          <p className="tiny-note mt-1">{d.common.paymentsOff}</p>
           <p className="tiny-note mt-1">{rtl ? 'الأسعار بالريال السعودي (SAR) — عملة التسوية. عرض العملات الأخرى تقديري للاسترشاد.' : 'Prices settle in SAR. Other currencies are indicative conversions.'}</p>
           <p className="tiny-note mt-1">{rtl ? 'نستخدم تتبعًا مجهولًا بالحد الأدنى لتحسين المتجر (بدون بيانات شخصية).' : 'Minimal anonymous tracking powers store analytics (no personal data).'}</p>
           <a href={`mailto:${d.common.supportEmail}`} className="mt-2 inline-block text-xs font-bold text-sanad-600" dir="ltr">{d.common.supportEmail}</a>

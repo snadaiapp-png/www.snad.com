@@ -85,6 +85,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       },
       related: related.map((r) => ({ card: r.card, reason: r.reason })),
       paymentsMode: settings.paymentsMode,
+      rfqEnabled: settings.rfqEnabled,
       paymentMethods: (settings.paymentMethods ?? []).map((m) => ({ id: m.id, nameAr: m.nameAr, nameEn: m.nameEn, status: m.status, kind: m.kind })),
     });
   } catch (e) {

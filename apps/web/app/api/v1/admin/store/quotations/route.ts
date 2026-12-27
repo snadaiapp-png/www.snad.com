@@ -6,6 +6,7 @@ import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { buildQuoteItems, saveQuoteVersion, transitionQuote, sweepExpiredQuotes } from '@/lib/commerce/quote-engine';
+import { nextDocNumberWith, recordAllocation } from '@/lib/numbering';
 
 // Quotations (Admin → Store → Quotations) + public quote requests inbox.
 export async function GET(req: NextRequest) {
@@ -149,29 +150,69 @@ export async function POST(req: NextRequest) {
     const request = await prisma.quoteRequest.findFirst({ where: { id: fromRequestId, tenantId } });
     if (!request) return fail(404, 'REQUEST_NOT_FOUND');
     if (request.quotationId) return fail(409, 'ALREADY_CONVERTED');
+    // Server-side pricing recompute happens OUTSIDE the conversion claim —
+    // no numbering work is done until the claim holds.
     const payload = JSON.parse(request.payload) as { items: { productId: string; qty: number; trainingOptionId?: string }[]; notes?: string; budget?: number };
     const built = await buildQuoteItems(tenantId, payload.items.map((i) => ({ productId: i.productId, qty: i.qty, trainingOptionId: i.trainingOptionId ?? null })));
-    const quoteNo = await nextQuoteNo(tenantId);
-    const quote = await prisma.quotation.create({
-      data: {
-        tenantId, quoteNo, version: 1, status,
-        source: request.source === 'CART' ? 'CART' : request.source === 'SMART_REQUEST' ? 'SMART_REQUEST' : request.source === 'ASSISTANT' ? 'ASSISTANT' : 'STORE',
-        customerName: request.name, company: request.company, email: request.email, phone: request.phone, city: request.city, country: request.country,
-        currency: 'SAR',
-        subtotal: built.subtotal, discount: built.discount, tax: built.vat, total: built.total,
-        trainingCost: built.trainingCost,
-        notes: payload.notes ?? null,
-        requestedAt: request.createdAt,
-        items: { create: built.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice, nameAr: l.nameAr, nameEn: l.nameEn, sku: l.sku, discount: l.discount, trainingName: l.trainingName, trainingPrice: l.trainingPrice })) },
-      },
-    });
-    await prisma.quoteRequest.update({ where: { id: request.id }, data: { status: 'CONVERTED', quotationId: quote.id } });
-    await audit({ tenantId, userId: user.id, action: 'CREATE', entity: 'Quotation', entityId: quote.id, meta: { quoteNo, fromRequest: request.requestId }, ip: clientIp(req) });
-    return ok(quote, 201);
-  } catch (e) { return handleApiError(e); }
-}
 
-async function nextQuoteNo(tenantId: string): Promise<string> {
-  const n = await prisma.quotation.count({ where: { tenantId } });
-  return `QT-${2080 + n}`;
+    // NB-1 (owner-authorized targeted closure): the conversion is claimed
+    // ATOMICALLY and the number comes from the PROTECTED CENTRAL LEDGER.
+    //
+    // Previously this path numbered quotations with a local count()-based
+    // generator (`prisma.quotation.count({where:{tenantId}}) + 2080`), which
+    // bypassed the NumberLedger, the advisory-lock serialization, DocCounter,
+    // the scope gate, the restore gate and the HWM. Under concurrency two
+    // conversions computed the same number (P2002 → HTTP 500), deleting a
+    // quotation lowered the count so historical numbers became re-issuable,
+    // and issued numbers carried no ledger evidence (count/HWM divergence).
+    //
+    // Now the WHOLE conversion runs in ONE interactive transaction on ONE
+    // connection:
+    // - one transaction-scoped advisory lock per quote request serializes the
+    //   check-then-claim (two concurrent conversions of the SAME request:
+    //   the loser re-reads quotationId inside the lock → 409, no duplicate
+    //   business document);
+    // - the number is allocated by the RF-2 SECURITY DEFINER allocator
+    //   (allocate_doc_number) THROUGH THE TRANSACTION CLIENT — the allocator
+    //   takes its per-scope advisory lock first (fixed lock order: request →
+    //   scope; no reverse nesting anywhere → deadlock-free) and its counter
+    //   increment + NumberLedger insert + HWM advance JOIN this transaction,
+    //   so quotation.create + quoteRequest CONVERTED claim + counter + ledger
+    //   commit or roll back together: no partial commit, no orphan document,
+    //   and a failed conversion leaves NO burned number (nothing was written);
+    // - restore gate + scope verdict are enforced (evaluateRestoreGate with
+    //   the ref-before-DB ordering contract) — a rolled-back database refuses
+    //   this path exactly like every other allocation path;
+    // - the external monotonic reference is raised AFTER commit only
+    //   (recordAllocation) — never for a rolled-back allocation.
+    const claimed = await prisma.$transaction(async (tx) => {
+      // pg_advisory_xact_lock returns void, which Prisma cannot deserialize —
+      // wrap in IS NULL (the lock is taken by evaluating the call either way).
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('sanad-quote-convert:' || ${request.id}::text)) IS NULL AS lock_acquired`;
+      const fresh = await tx.quoteRequest.findUnique({ where: { id: request.id } });
+      if (!fresh || fresh.tenantId !== tenantId) return { ok: false as const, code: 'REQUEST_NOT_FOUND' as const };
+      if (fresh.quotationId) return { ok: false as const, code: 'ALREADY_CONVERTED' as const };
+      const alloc = await nextDocNumberWith(tx, tenantId, 'quote');
+      const quote = await tx.quotation.create({
+        data: {
+          tenantId, quoteNo: alloc.number, version: 1, status,
+          source: request.source === 'CART' ? 'CART' : request.source === 'SMART_REQUEST' ? 'SMART_REQUEST' : request.source === 'ASSISTANT' ? 'ASSISTANT' : 'STORE',
+          customerName: request.name, company: request.company, email: request.email, phone: request.phone, city: request.city, country: request.country,
+          currency: 'SAR',
+          subtotal: built.subtotal, discount: built.discount, tax: built.vat, total: built.total,
+          trainingCost: built.trainingCost,
+          notes: payload.notes ?? null,
+          requestedAt: request.createdAt,
+          items: { create: built.lines.map((l) => ({ productId: l.productId, qty: l.qty, unitPrice: l.unitPrice, nameAr: l.nameAr, nameEn: l.nameEn, sku: l.sku, discount: l.discount, trainingName: l.trainingName, trainingPrice: l.trainingPrice })) },
+        },
+      });
+      await tx.quoteRequest.update({ where: { id: request.id }, data: { status: 'CONVERTED', quotationId: quote.id } });
+      return { ok: true as const, quote, quoteNo: alloc.number, seq: alloc.seq };
+    }, { timeout: 30_000, maxWait: 10_000 });
+    if (!claimed.ok) return fail(claimed.code === 'REQUEST_NOT_FOUND' ? 404 : 409, claimed.code);
+    // committed: now raise the external monotonic restore-gate reference
+    recordAllocation('quote', tenantId, claimed.seq, claimed.quoteNo);
+    await audit({ tenantId, userId: user.id, action: 'CREATE', entity: 'Quotation', entityId: claimed.quote.id, meta: { quoteNo: claimed.quoteNo, fromRequest: request.requestId, numbering: 'ledger-allocator' }, ip: clientIp(req) });
+    return ok(claimed.quote, 201);
+  } catch (e) { return handleApiError(e); }
 }

@@ -1,13 +1,16 @@
-// SNAD Intelligent Commerce Platform — Data Model v2.0
-// Development database: local SQLite (dev/test only — never production).
+// SNAD Intelligent Commerce Platform — Data Model v2.1
+// PostgreSQL (Supabase) — the persistent database for staging/production.
+// Runtime uses DATABASE_URL; migrations/schema ops use DIRECT_URL
+// (session-pooler direct connection). No SQLite runtime dependency.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ---------- Identity & Tenancy ----------
@@ -39,6 +42,9 @@ model Tenant {
   auditLogs      AuditLog[]
   integrations   Integration[]
   integrationEvents IntegrationEvent[]
+  docCounters    DocCounter[]
+  numberLedgers  NumberLedger[]
+  numberScopeStates NumberScopeState[]
 }
 
 model User {
@@ -60,12 +66,93 @@ model User {
 }
 
 model Session {
-  id        String   @id @default(cuid()) // random token
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String   @id @default(cuid()) // random token
+  userId     String
+  expiresAt  DateTime
+  lastSeenAt DateTime? // V4.1: idle-timeout tracking (touched on authenticated activity)
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId])
+}
+
+// V4.1 §3 — Atomic DocumentCounter: one row per (tenant, counter kind);
+// allocation is an atomic UPDATE … increment, safe under concurrency.
+// RF-2: DocCounter is a RUNTIME CACHE ONLY — the authoritative allocation
+// record is NumberLedger (append-only); losing or lowering a DocCounter row
+// self-heals from ledger/state/document evidence inside the allocator.
+model DocCounter {
+  id       String  @id @default(cuid())
+  tenantId String
+  counter  String // order | quote | invoice | ticket | quoteRequest:<year>
+  current  Int     @default(0)
+  tenant   Tenant  @relation(fields: [tenantId], references: [id])
+  @@unique([tenantId, counter])
+}
+
+// RF-2 — Permanent number integrity (owner-authorized architectural remediation).
+// Append-only record of EVERY allocated document number. A row is written in
+// the SAME transaction as the counter increment (SECURITY DEFINER allocator),
+// so a deleted document never erases the evidence that its number was used and
+// a burned number (allocation committed, creation failed) is never re-issued.
+// Scope: doc kinds → scope = tenantId (matches @@unique([tenantId, …]));
+//        SN-Q    → scope = '<year>'  (matches the GLOBAL requestId unique).
+// The database constraint is the uniqueness authority — not application checks.
+// Application privileges: SELECT only (writes flow exclusively through the
+// allocator functions; UPDATE/DELETE denied at the grant level).
+model NumberLedger {
+  id          String   @id @default(cuid())
+  kind        String // order | quote | invoice | ticket | quoteRequest
+  scope       String // tenantId (doc kinds) or '<year>' (SN-Q)
+  seq         Int // numeric sequence value (offset-derived for doc kinds)
+  number      String // full formatted number (SO-1056 / SN-Q-2026-000007)
+  tenantId    String // tenant that received the allocation
+  year        Int? // SN-Q annual scope only; NULL for SO/QT/INV/TK
+  source      String  @default("APP") // APP | BACKFILL_DOCS | BACKFILL_AUDIT
+  allocatedAt DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  @@unique([kind, scope, seq])
+  @@index([tenantId, kind])
+  @@index([kind, scope])
+}
+
+// RF-2 — Per-scope integrity verdict + persistent High-Water Mark.
+// status=VERIFIED    → allocation allowed (history proven by evidence).
+// status=UNVERIFIED  → allocation REFUSED (fail-closed) until privileged
+//                      reconciliation: counter above evidence, out-of-band
+//                      data without a scope state, or post-restore manifest
+//                      reconciliation pending.
+// Application privileges: SELECT only; reconciliation is an administration
+// identity operation (never an application-privileged path).
+model NumberScopeState {
+  id           String   @id @default(cuid())
+  kind         String
+  scope        String
+  tenantId     String // FK holder: tenant (doc kinds) or anchor tenant (SN-Q year scope)
+  status       String   @default("UNVERIFIED") // VERIFIED | UNVERIFIED
+  hwm          Int      @default(0) // persistent High-Water Mark
+  reason       String? // why UNVERIFIED (never set by the application)
+  sources      String? // JSON: evidence counts used at backfill/reconcile
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  reconciledAt DateTime?
+  reconciledBy String?
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  @@unique([kind, scope])
+  @@index([tenantId])
+}
+
+// RF-2 HARDENING — Migration privilege closure gate (§8).
+// Records whether the one-time migrator→ledger-owner membership was handed
+// back at migration end. status=OPEN blocks release adoption; only
+// rf2_close_migration_gate() can close it, and only while no temporary
+// membership survives. The application has NO privileges on this table —
+// status is exposed read-only through rf2_migration_gate_status().
+model NumberMigrationGate {
+  gate      String   @id // e.g. TEMPORARY_MEMBERSHIP
+  status    String   @default("OPEN") // OPEN | CLOSED
+  reason    String?
+  evidence  Json? // held memberships + timestamps (JSONB column)
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 // ---------- Commerce ----------
@@ -500,6 +587,9 @@ model Ticket {
   body      String
   priority  String   @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
   status    String   @default("OPEN") // OPEN | PENDING | RESOLVED | CLOSED
+  firstResponseDueAt DateTime? // V4.1: SLA first-response deadline
+  resolveDueAt       DateTime? // V4.1: SLA resolution deadline
+  escalatedAt        DateTime? // V4.1: set once when the resolution window passes unresolved
   assigneeId String?
   createdAt DateTime @default(now())
   tenant    Tenant    @relation(fields: [tenantId], references: [id])
@@ -850,7 +940,9 @@ model CmsSection {
   @@index([pageId])
 }
 
-// Media library assets stored on local dev disk, served via /api/v1/media/[id]/raw.
+// Media library assets — upload bytes persisted in PostgreSQL (BYTEA),
+// served via /api/v1/media/[id]/raw. Survives restart/redeploy.
+// storagePath kept as a legacy/virtual reference for earlier disk-backed rows.
 model MediaAsset {
   id          String   @id @default(cuid())
   filename    String
@@ -859,6 +951,7 @@ model MediaAsset {
   alt         String   @default("")
   caption     String   @default("")
   storagePath String
+  data        Bytes?   // persistent upload bytes (PostgreSQL BYTEA)
   archived    Boolean  @default(false)
   uploadedBy  String?
   createdAt   DateTime @default(now())

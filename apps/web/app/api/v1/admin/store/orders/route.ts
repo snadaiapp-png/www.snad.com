@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     const where = {
       tenantId,
       ...(status ? { status } : {}),
-      ...(q ? { OR: [{ orderNo: { contains: q } }, { contactName: { contains: q } }, { contactPhone: { contains: q } }] } : {}),
+      ...(q ? { OR: [{ orderNo: { contains: q, mode: 'insensitive' as const } }, { contactName: { contains: q, mode: 'insensitive' as const } }, { contactPhone: { contains: q, mode: 'insensitive' as const } }] } : {}),
     };
     const [items, total] = await Promise.all([
       prisma.order.findMany({

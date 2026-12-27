@@ -1,0 +1,9 @@
+{
+  "name": "sanad-preflight-prisma",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "^6.16.2",
+    "prisma": "^6.16.2"
+  }
+}

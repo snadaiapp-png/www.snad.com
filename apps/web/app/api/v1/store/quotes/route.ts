@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { createQuoteRequest } from '@/lib/commerce/quote-engine';
+import { getStoreSettings } from '@/lib/commerce/appearance';
 import { track, getTrackKey } from '@/lib/commerce/tracking';
 import { stripTags } from '@/lib/rich-text';
 
@@ -36,6 +37,9 @@ export async function POST(req: NextRequest) {
     const d = parsed.data;
     const tenant = await prisma.tenant.findUnique({ where: { slug: d.slug } });
     if (!tenant || tenant.status !== 'ACTIVE' || !tenant.storefrontEnabled) return fail(404, 'STORE_NOT_AVAILABLE');
+    // V4.1 §3 — RFQ feature flag gates the whole quote-request path
+    const settings = await getStoreSettings(tenant.id);
+    if (!settings.rfqEnabled) return fail(403, 'RFQ_DISABLED');
     if (!d.customer.email && !d.customer.phone) return fail(422, 'CONTACT_REQUIRED');
 
     try {

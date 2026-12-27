@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+# V4.1 recovery FIX-02: portable local tool configuration lives here
+# (e.g. .local/local-db-url.txt) — must never be committed.
+.local/
 
 # ===== Dependencies / build outputs =====
 node_modules/
@@ -35,10 +38,22 @@ playwright-report/
 e2e-evidence/
 
 # ===== ZCode workspace artifacts (not part of the project source) =====
+# NOTE (V4.1): download/ and /scripts/ are deliberately NOT ignored —
+# deliverables and verification scripts are tracked project artifacts.
 skills/
-download/
 upload/
 tool-results/
-/scripts/
 .zcode-site/
 .zcode-site.json
+
+# ===== V4.1: heavy binary deliverables are rebuilt, not tracked =====
+*.bundle
+*.bundle.sha256
+SANAD-V4.1-reports-screenshots-2026-12-24.zip
+SANAD-V4.1-reports-screenshots-2026-12-24.zip.sha256
+download/
+/scripts/
+
+# --- ORDER 13 §8 union: remote-main-only ignore rules preserved below ---
+download/
+/scripts/
