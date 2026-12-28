@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
+import { slaDueDates, slaState, type TicketPriority } from '@/lib/commerce/sla';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,13 +16,22 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
       where: { id, tenantId: user.tenantId! },
       select: {
         id: true, ticketNo: true, subject: true, body: true, priority: true, status: true, createdAt: true,
+        firstResponseDueAt: true, resolveDueAt: true, escalatedAt: true,
         customer: { select: { id: true, name: true, email: true, phone: true } },
         assignee: { select: { id: true, name: true } },
         replies: { orderBy: { createdAt: 'asc' }, select: { id: true, body: true, createdAt: true, author: { select: { name: true, role: true } } } },
       },
     });
     if (!ticket) return fail(404, 'NOT_FOUND');
-    return ok(ticket);
+    const sla = slaState({
+      status: ticket.status,
+      priority: ticket.priority as TicketPriority,
+      createdAt: ticket.createdAt,
+      firstResponseDueAt: ticket.firstResponseDueAt,
+      resolveDueAt: ticket.resolveDueAt,
+      escalatedAt: ticket.escalatedAt,
+    });
+    return ok({ ...ticket, sla });
   } catch (e) {
     return handleApiError(e);
   }
@@ -45,7 +55,13 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     const { action, assigneeId, priority } = parsed.data;
 
     const data: Record<string, unknown> = {};
-    if (priority) data.priority = priority;
+    if (priority) {
+      data.priority = priority;
+      // V4.1 §3 — SLA windows follow the ticket's effective priority
+      const due = slaDueDates(priority);
+      data.firstResponseDueAt = due.firstResponseDueAt;
+      data.resolveDueAt = due.resolveDueAt;
+    }
     if (action === 'assign') {
       if (!assigneeId) return fail(422, 'ASSIGNEE_REQUIRED');
       const target = await prisma.user.findFirst({ where: { id: assigneeId, tenantId, status: 'ACTIVE' } });
@@ -54,7 +70,15 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     }
     if (action === 'resolve') data.status = 'RESOLVED';
     if (action === 'close') data.status = 'CLOSED';
-    if (action === 'reopen') { data.status = 'OPEN'; data.assigneeId = null; }
+    if (action === 'reopen') {
+      data.status = 'OPEN';
+      data.assigneeId = null;
+      data.escalatedAt = null;
+      // V4.1 §3 — a reopened ticket gets fresh SLA windows
+      const due = slaDueDates((priority ?? existing.priority) as TicketPriority);
+      data.firstResponseDueAt = due.firstResponseDueAt;
+      data.resolveDueAt = due.resolveDueAt;
+    }
     if (action === 'wait-customer') data.status = 'PENDING';
 
     const updated = await prisma.ticket.update({ where: { id }, data });

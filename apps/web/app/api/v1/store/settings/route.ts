@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
         customerNotesMax: settings.customerNotesMax,
         defaultCurrency: settings.defaultCurrency,
         whatsappNumber: settings.whatsappNumber,
+        rfqEnabled: settings.rfqEnabled,
         termsVersion: settings.termsVersion,
       },
       paymentMethods: (settings.paymentMethods ?? []).map((m) => ({ id: m.id, nameAr: m.nameAr, nameEn: m.nameEn, status: m.status, kind: m.kind, blocker: m.blocker ?? null })),

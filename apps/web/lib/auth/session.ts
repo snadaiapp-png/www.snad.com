@@ -5,7 +5,27 @@ import { hasPermission, type Permission } from '@/lib/security/permissions';
 
 export const SESSION_COOKIE = 'sanad_session';
 export const LOCALE_COOKIE = 'sanad_locale';
-const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+/** V4.1 §3 — session policy lives in lib/auth/session-policy.ts (pure, unit-tested). */
+import { SESSION_TTL_MS, SESSION_IDLE_MS, SESSION_RETENTION_MS, isSessionExpired, isSessionIdle } from '@/lib/auth/session-policy';
+export { SESSION_IDLE_MS, SESSION_RETENTION_MS, isSessionExpired, isSessionIdle };
+
+/**
+ * V4.1 §3 — Session Retention: purge rows past absolute expiry or beyond the
+ * retention window (idle). Called on login/register; safe to call on demand.
+ */
+export async function purgeExpiredSessions(): Promise<number> {
+  const now = Date.now();
+  const res = await prisma.session.deleteMany({
+    where: {
+      OR: [
+        { expiresAt: { lt: new Date(now) } },
+        { lastSeenAt: { lt: new Date(now - SESSION_RETENTION_MS) } },
+        { AND: [{ lastSeenAt: null }, { createdAt: { lt: new Date(now - SESSION_RETENTION_MS) } }] },
+      ],
+    },
+  });
+  return res.count;
+}
 
 /** Secure flag only when actually served over HTTPS (works behind proxies and on plain-HTTP dev). */
 async function isHttpsRequest(): Promise<boolean> {
@@ -67,10 +87,17 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     include: { user: { include: { tenant: true } } },
   });
   if (!session) return null;
-  if (session.expiresAt.getTime() < Date.now()) {
+  if (isSessionExpired(session.expiresAt)) {
     await prisma.session.deleteMany({ where: { id: token } });
     return null;
   }
+  if (isSessionIdle(session.lastSeenAt, session.createdAt)) {
+    // V4.1 §3 — idle timeout: revoke silently
+    await prisma.session.deleteMany({ where: { id: token } });
+    return null;
+  }
+  // touch lastSeenAt (idle tracking)
+  await prisma.session.update({ where: { id: token }, data: { lastSeenAt: new Date() } });
   const u = session.user;
   if (u.status !== 'ACTIVE') return null;
   if (u.tenant && u.tenant.status !== 'ACTIVE') return null;

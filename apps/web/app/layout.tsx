@@ -34,12 +34,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap"
-          rel="stylesheet"
-        />
+        {/* V4.1 §3 — Cairo is SELF-HOSTED (public/fonts/cairo, variable woff2,
+            weights 400–900) with @font-face in globals.css. No Google Fonts CDN:
+            the site renders fully offline / behind firewalls. */}
       </head>
       <body>
         <LocaleProvider locale={locale}>{children}</LocaleProvider>

@@ -238,14 +238,28 @@ test.describe('storefront purchase flow', () => {
     await page.getByRole('button', { name: 'أضف إلى السلة' }).first().click();
     await expect(page.getByText('أُضيف إلى السلة')).toBeVisible({ timeout: 10000 });
     await page.goto('/cart');
-    await expect(page.getByRole('button', { name: 'إتمام الشراء' })).toBeVisible({ timeout: 10000 });
-    await page.getByRole('button', { name: 'إتمام الشراء' }).click();
+    await page.getByRole('button', { name: 'إتمام الطلب' }).click();
     await page.waitForURL(/\/checkout/);
-    await page.locator('input').nth(0).fill('عميل المتجر E2E');
-    await page.locator('input').nth(1).fill('0551234567');
-    await page.locator('input').nth(2).fill('الرياض');
-    await page.getByRole('button', { name: 'إرسال الطلب' }).click();
-    await expect(page.getByText('تم استلام طلبك')).toBeVisible({ timeout: 15000 });
+    // Step 1: customer
+    await page.getByPlaceholder('الاسم الكامل *').fill('عميل المتجر E2E');
+    await page.getByPlaceholder('الجوال *').fill('0551234567');
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 2: address & country
+    await page.getByPlaceholder('المدينة *').fill('الرياض');
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 3: shipping & delivery — server quote, pick first method
+    const ship = page.locator('input[name="ship"]').first();
+    await ship.waitFor({ state: 'visible', timeout: 20000 });
+    await ship.check();
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 4: training & notes (optional)
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 5: payment — PAYMENTS=OFF, offline COD is default
+    await page.getByRole('button', { name: 'التالي' }).click();
+    // Step 6: review & confirm — accept product terms (version recorded with order)
+    await page.locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: 'تأكيد الطلب' }).click();
+    await expect(page.getByText('تم تأكيد الطلب')).toBeVisible({ timeout: 20000 });
   });
 });
 
@@ -257,5 +271,58 @@ test.describe('RTL / LTR switch', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Dashboard');
     await logout(page);
+  });
+});
+
+test.describe('V4.1 accessibility + SEO landmarks', () => {
+  test('landing exposes landmark structure and labeled controls (AR)', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('header')).toBeVisible();
+    await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('footer')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', /ar|en/);
+    // every icon-only interactive control carries an accessible name
+    const buttons = page.locator('main button, header button');
+    const count = await buttons.count();
+    for (let i = 0; i < Math.min(count, 8); i++) {
+      const name = await buttons.nth(i).getAttribute('aria-label')
+        ?? (await buttons.nth(i).textContent())?.trim();
+      expect(name && name.length > 0, `button ${i} has accessible name`).toBeTruthy();
+    }
+  });
+
+  test('home page emits Organization + WebSite JSON-LD', async ({ page }) => {
+    await page.goto('/');
+    const ld = page.locator('script[type="application/ld+json"]');
+    await expect(ld.first()).toBeAttached();
+    const blobs = await ld.evaluateAll((els) => els.map((e) => JSON.parse(e.textContent || '{}')));
+    const types = blobs.flatMap((b) => (Array.isArray(b) ? b : [b]).map((x) => x['@type']));
+    expect(types).toContain('Organization');
+    expect(types).toContain('WebSite');
+  });
+
+  test('store page emits ItemList JSON-LD restricted to real products', async ({ page }) => {
+    await page.goto('/store');
+    const blobs = await page.locator('script[type="application/ld+json"]').evaluateAll((els) =>
+      els.map((e) => JSON.parse(e.textContent || '{}')));
+    const lists = blobs.filter((b) => b['@type'] === 'ItemList');
+    expect(lists.length).toBeGreaterThan(0);
+    for (const item of lists[0].itemListElement ?? []) {
+      expect(String(item.url)).toContain('/store/');
+    }
+  });
+
+  test('self-hosted Cairo font is served locally (no external font CDN)', async ({ page }) => {
+    let externalFont = false;
+    page.on('request', (r) => {
+      const u = r.url();
+      if (/(fonts\.gstatic\.com|fonts\.googleapis\.com)/.test(u)) externalFont = true;
+    });
+    await page.goto('/');
+    await page.waitForTimeout(1200);
+    expect(externalFont, 'no Google Fonts CDN request').toBe(false);
+    const faces = await page.evaluate(() =>
+      Array.from(document.fonts).filter((f) => f.family.replace(/"/g, '') === 'Cairo').length);
+    expect(faces).toBeGreaterThanOrEqual(3);
   });
 });

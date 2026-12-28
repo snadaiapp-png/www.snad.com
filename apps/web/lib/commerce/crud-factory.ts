@@ -46,7 +46,7 @@ export function crudList(cfg: CrudConfig) {
       const where: Record<string, unknown> = {};
       if (cfg.tenantField) where[cfg.tenantField] = await resolveStoreTenantId(user, url); // strict tenant scoping
       if (q && cfg.searchFields?.length) {
-        where.OR = cfg.searchFields.map((f) => ({ [f]: { contains: q } }));
+        where.OR = cfg.searchFields.map((f) => ({ [f]: { contains: q, mode: 'insensitive' as const } }));
       }
       const extra = url.searchParams.get('where');
       if (extra) {

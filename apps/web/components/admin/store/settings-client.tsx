@@ -5,7 +5,7 @@ import { apiFetch, errCode } from '@/lib/client/api';
 import { TableSkeleton } from '@/components/ui/primitives';
 import { toast, ToastHost } from '@/components/ui/flash';
 
-type Settings = { paymentsMode: string; customerNotesMax: number; defaultCurrency: string; whatsappNumber: string; quoteFallbackCheckout: boolean; termsVersion: number };
+type Settings = { paymentsMode: string; customerNotesMax: number; defaultCurrency: string; whatsappNumber: string; quoteFallbackCheckout: boolean; rfqEnabled: boolean; termsVersion: number };
 
 export default function StoreSettingsClient({ rtl, canManage }: { rtl: boolean; canManage: boolean }) {
   const [s, setS] = useState<Settings | null>(null);
@@ -26,6 +26,7 @@ export default function StoreSettingsClient({ rtl, canManage }: { rtl: boolean; 
         body: JSON.stringify({
           customerNotesMax: s.customerNotesMax, defaultCurrency: s.defaultCurrency,
           whatsappNumber: s.whatsappNumber, quoteFallbackCheckout: s.quoteFallbackCheckout,
+          rfqEnabled: s.rfqEnabled,
           termsVersion: s.termsVersion,
         }),
       });
@@ -59,6 +60,10 @@ export default function StoreSettingsClient({ rtl, canManage }: { rtl: boolean; 
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={s.quoteFallbackCheckout} onChange={(e) => setS({ ...s, quoteFallbackCheckout: e.target.checked })} disabled={!canManage} />
             <span className="text-sm font-bold">{t('استخدام مسار عرض السعر عند تعذر الدفع (موصى به مع PAYMENTS=OFF)', 'Quote fallback when payment unavailable (recommended with PAYMENTS=OFF)')}</span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={s.rfqEnabled} onChange={(e) => setS({ ...s, rfqEnabled: e.target.checked })} disabled={!canManage} />
+            <span className="text-sm font-bold">{t('تمكين طلبات عروض الأسعار (RFQ) — زر "اطلب عرض سعر" والطلبات الذكية للعروض', 'Enable quote requests (RFQ) — "Request quote" button and RFQ submissions')}</span>
           </label>
           <p className="rounded-lg bg-amber-50 p-2 text-xs font-bold text-amber-800">{t('paymentsMode محفوظ حاكميًا على OFF — لا يمكن تغييره من هذه اللوحة.', 'paymentsMode is governance-locked to OFF — not changeable from this panel.')}</p>
           <button className="btn-primary" onClick={save} disabled={busy || !canManage}>{busy ? t('جارٍ الحفظ…', 'Saving…') : t('حفظ', 'Save')}</button>

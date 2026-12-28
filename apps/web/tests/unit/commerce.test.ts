@@ -156,10 +156,9 @@ describe('shipping engine (real DB zones)', async () => {
 
 // ---------- §37 Quote numbering + versioning ----------
 describe('quote engine (SN-Q convention + QT documents)', async () => {
-  const tid = await tenantId();
-  it('request numbering follows SN-Q-YYYY-######', async () => {
+  it('request numbering follows SN-Q-YYYY-###### (atomic global sequence — D3)', async () => {
     const { nextRequestNumber } = await import('@/lib/commerce/quote-engine');
-    const n = await nextRequestNumber(tid);
+    const n = await nextRequestNumber();
     expect(n).toMatch(/^SN-Q-\d{4}-\d{6}$/);
   });
   it('invalid workflow transition is rejected', async () => {
@@ -196,7 +195,7 @@ describe('quote engine (SN-Q convention + QT documents)', async () => {
     const count = await prisma.quotation.count({ where: { quoteNo: v1.quoteNo } });
     expect(count).toBe(2);
     await prisma.quotation.deleteMany({ where: { quoteNo: 'QT-TEST-V' } });
-  });
+  }, 30000); // multi-step quote workflow — allow for remote PostgreSQL latency
   it('line discount is capped at 20% authority guard', async () => {
     const { buildQuoteItems } = await import('@/lib/commerce/quote-engine');
     const prod = await prisma.product.findFirst({ where: { sku: 'SNAD-ROLL-50' } });

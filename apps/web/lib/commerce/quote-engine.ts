@@ -6,7 +6,7 @@
  * a new version (V2, V3…) with full history in EntityVersion.
  */
 import { prisma } from '@/lib/db';
-import { nextDocNumber } from '@/lib/numbering';
+import { nextDocNumber, nextRequestSequence } from '@/lib/numbering';
 import { evaluateCoupon, computeTotals, resolveProductPrice, round2 } from './pricing-engine';
 import { randomBytes } from 'node:crypto';
 
@@ -22,10 +22,15 @@ export const QUOTE_TRANSITIONS: Record<string, string[]> = {
   EXPIRED: [],
 };
 
-export async function nextRequestNumber(tenantId: string): Promise<string> {
+export async function nextRequestNumber(): Promise<string> {
+  // V4.1 D3 (owner-authorized remediation) — the requestId unique index is
+  // GLOBAL (init migration :998), so the atomic sequence is GLOBAL per year
+  // via the approved DocCounter primitive (see numbering.ts
+  // nextRequestSequence). Replaces the racy count()+1 scheme (defect D3:
+  // 17/20 HTTP 500 P2002 under parallel public quote requests).
   const year = new Date().getFullYear();
-  const n = await prisma.quoteRequest.count({ where: { tenantId, createdAt: { gte: new Date(`${year}-01-01T00:00:00.000Z`) } } });
-  return `SN-Q-${year}-${String(n + 1).padStart(6, '0')}`;
+  const seq = await nextRequestSequence(year);
+  return `SN-Q-${year}-${String(seq).padStart(6, '0')}`;
 }
 
 export type QuoteRequestInput = {
@@ -46,7 +51,7 @@ export async function createQuoteRequest(input: QuoteRequestInput) {
   const items = input.items.filter((i) => validIds.has(i.productId));
   if (items.length === 0) throw new Error('NO_VALID_PRODUCTS');
 
-  const requestId = await nextRequestNumber(input.tenantId);
+  const requestId = await nextRequestNumber();
   const qr = await prisma.quoteRequest.create({
     data: {
       tenantId: input.tenantId,

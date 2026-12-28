@@ -1,0 +1,292 @@
+# SNAD — CI gate for the Supabase PostgreSQL migration PR.
+# Runs the full verification chain on a disposable PostgreSQL 17 service
+# container (never the Supabase project). No production secrets used.
+#
+# ORDER 15 (blocker R-O14-1 remediation, ci.yml-only authorization):
+# the RF-2 migration carries a fail-closed provisioning guard
+# (RF2_PROVISIONING_REQUIRED, ADR D5 — docs/rf2/ARCHITECTURE-DECISION-RECORD.md),
+# so the D5 Test-Administration provisioning sequence now precedes
+# `prisma migrate deploy`, and the migration-privilege closure sequence
+# (revocation → independent verification → NumberMigrationGate CLOSED →
+# runtime protection) follows it. No production targets, no production
+# credentials, synthetic CI-only identities, fail-closed at every step.
+name: CI
+
+on:
+  push:
+    branches: [main, feat/supabase-postgres]
+  pull_request:
+    branches: [main]
+
+# Least-privilege GITHUB_TOKEN (ORDER 15 §12): read-only checkout; nothing
+# in this workflow needs write access, so no expansion is granted.
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: build-test (PostgreSQL 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sanad_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public
+      PAYMENTS_MODE: 'OFF'
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install (from lockfile)
+        run: npm ci --no-audit --no-fund
+
+      - name: Prisma validate
+        run: npx prisma validate
+
+      - name: Prisma generate
+        run: npx prisma generate
+
+      # ORDER 15 §8 — D5 provisioning on the ADR D5 model that passed the
+      # local tests: the four gate roles + the migration identity, the one-time
+      # membership WITH ADMIN OPTION, and the temporary schema-CREATE capability.
+      # Fail-closed: CI-only guards refuse non-CI targets before any connection;
+      # every assertion aborts the workflow on the first violation.
+      - name: D5 provisioning (Test-Administration model, CI-only)
+        run: |
+          set -euo pipefail
+          # --- execution guard: refuses BEFORE any connection (N6/N7/N8) ---
+          if [ "${PAYMENTS_MODE:-}" != "OFF" ]; then
+            echo "REFUSED (N8): the CI gate requires PAYMENTS_MODE=OFF"; exit 1
+          fi
+          case "$DATABASE_URL" in
+            postgresql://postgres:postgres@localhost:5432/sanad_ci\?*|postgresql://postgres:postgres@127.0.0.1:5432/sanad_ci\?*) ;;
+            *) echo "REFUSED (N6/N7): DATABASE_URL is not the isolated disposable CI database on localhost; provisioning refuses before any connection"; exit 1 ;;
+          esac
+          case "$DIRECT_URL" in
+            postgresql://postgres:postgres@localhost:5432/sanad_ci\?*|postgresql://postgres:postgres@127.0.0.1:5432/sanad_ci\?*) ;;
+            *) echo "REFUSED (N6/N7): DIRECT_URL is not the isolated disposable CI database on localhost"; exit 1 ;;
+          esac
+          # --- PostgreSQL service readiness ---
+          pg_isready -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci
+          # --- provisioning (synthetic CI-only credentials; disposable database) ---
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci -v ON_ERROR_STOP=1 <<'SQL'
+          -- second-layer identity guard inside the database (fail-closed)
+          DO $ciguard$ BEGIN
+            IF current_database() <> 'sanad_ci' THEN
+              RAISE EXCEPTION 'REFUSED (N6): D5 provisioning is CI-only — not the isolated CI database';
+            END IF;
+          END
+          $ciguard$;
+          -- ADR D5 identities; the CI database is fresh — any pre-existing role fails loudly
+          CREATE ROLE sanad_ledger_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+          CREATE ROLE sanad_app LOGIN PASSWORD 'sanad-ci-synthetic-app' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+          CREATE ROLE sanad_backup NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+          CREATE ROLE sanad_auditor NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+          CREATE ROLE sanad_migrator LOGIN PASSWORD 'sanad-ci-synthetic-migrator' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+          -- one-time membership of the migration identity (handed back at migration end)
+          GRANT sanad_ledger_owner TO sanad_migrator WITH ADMIN OPTION;
+          -- temporary schema-CREATE capability for the migration (withdrawn post-migration)
+          GRANT CREATE ON SCHEMA public TO sanad_migrator;
+          SQL
+          # --- role verification (fail-closed catalog assertions; N2/N3) ---
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci -v ON_ERROR_STOP=1 <<'SQL'
+          DO $roleverify$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sanad_ledger_owner'
+                             AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                             AND NOT rolcreaterole AND NOT rolbypassrls) THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_ledger_owner must be NOLOGIN/NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOBYPASSRLS (ADR D5)';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sanad_app'
+                             AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                             AND NOT rolcreaterole AND NOT rolbypassrls) THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_app must be LOGIN with no elevated attributes';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sanad_backup'
+                             AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                             AND NOT rolcreaterole AND NOT rolbypassrls) THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_backup must be NOLOGIN with no elevated attributes';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sanad_auditor'
+                             AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                             AND NOT rolcreaterole AND NOT rolbypassrls) THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_auditor must be NOLOGIN with no elevated attributes';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sanad_migrator'
+                             AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                             AND NOT rolcreaterole AND NOT rolbypassrls) THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_migrator must be LOGIN with no elevated attributes';
+            END IF;
+            IF NOT pg_has_role('sanad_migrator', 'sanad_ledger_owner', 'member') THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N3): one-time membership sanad_ledger_owner -> sanad_migrator missing';
+            END IF;
+            IF NOT has_schema_privilege('sanad_migrator', 'public', 'CREATE') THEN
+              RAISE EXCEPTION 'VERIFY-FAILED: temporary CREATE on public for sanad_migrator missing';
+            END IF;
+          END
+          $roleverify$;
+          SQL
+
+      - name: Apply migrations (PostgreSQL 17)
+        run: npx prisma migrate deploy
+
+      # ORDER 15 §9 — migration privilege closure sequence, fail-closed:
+      # temporary revocation → independent verification → NumberMigrationGate
+      # CLOSED → runtime protection proofs. Any failure fails the CI gate
+      # (no continue-on-error, no || true masking anywhere).
+      - name: Migration privilege closure & independent verification
+        run: |
+          set -euo pipefail
+          # --- temporary privilege revocation (grantor = Test Administration) ---
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci -v ON_ERROR_STOP=1 <<'SQL'
+          REVOKE CREATE ON SCHEMA public FROM sanad_migrator;
+          REVOKE sanad_ledger_owner FROM sanad_migrator;
+          SQL
+          # --- independent privilege verification (N4) + runtime protection (N5) ---
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci -v ON_ERROR_STOP=1 <<'SQL'
+          DO $closure$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_auth_members m
+                         JOIN pg_roles g ON g.oid = m.roleid
+                         JOIN pg_roles r ON r.oid = m.member
+                        WHERE g.rolname = 'sanad_ledger_owner'
+                          AND r.rolname IN ('sanad_migrator', 'sanad_tool')) THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED (N4): temporary membership in sanad_ledger_owner survives';
+            END IF;
+            IF has_schema_privilege('sanad_migrator', 'public', 'CREATE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: temporary CREATE on public survives for sanad_migrator';
+            END IF;
+            IF has_schema_privilege('sanad_ledger_owner', 'public', 'CREATE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: schema-CREATE survives for sanad_ledger_owner';
+            END IF;
+          END
+          $closure$;
+          DO $execpriv$ BEGIN
+            IF NOT has_function_privilege('sanad_app', 'allocate_doc_number(text, text)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: allocate_doc_number EXECUTE missing for sanad_app';
+            END IF;
+            IF NOT has_function_privilege('sanad_app', 'allocate_request_number(int)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: allocate_request_number EXECUTE missing for sanad_app';
+            END IF;
+            IF NOT has_function_privilege('sanad_app', 'rf2_scope_gate(text, text)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: rf2_scope_gate EXECUTE missing for sanad_app';
+            END IF;
+            IF NOT has_function_privilege('sanad_app', 'rf2_migration_gate_status()', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: rf2_migration_gate_status EXECUTE missing for sanad_app';
+            END IF;
+            IF has_function_privilege('sanad_app', 'report_number_anomaly(text, text, text)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: dormant report_number_anomaly EXECUTE survives for sanad_app (HARDENING §6)';
+            END IF;
+            IF has_function_privilege('sanad_app', 'rf2_backfill_scopes()', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: rf2_backfill_scopes must stay Test-Administration-only';
+            END IF;
+            IF has_table_privilege('sanad_app', '"NumberLedger"', 'SELECT')
+               OR has_table_privilege('sanad_app', '"NumberLedger"', 'INSERT')
+               OR has_table_privilege('sanad_app', '"NumberLedger"', 'UPDATE')
+               OR has_table_privilege('sanad_app', '"NumberLedger"', 'DELETE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: sanad_app must hold NO privileges on NumberLedger (HARDENING §6)';
+            END IF;
+            IF has_table_privilege('sanad_app', '"NumberScopeState"', 'SELECT')
+               OR has_table_privilege('sanad_app', '"NumberScopeState"', 'INSERT')
+               OR has_table_privilege('sanad_app', '"NumberScopeState"', 'UPDATE')
+               OR has_table_privilege('sanad_app', '"NumberScopeState"', 'DELETE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: sanad_app must hold NO privileges on NumberScopeState (HARDENING §6)';
+            END IF;
+            IF has_table_privilege('sanad_app', '"DocCounter"', 'SELECT')
+               OR has_table_privilege('sanad_app', '"DocCounter"', 'INSERT')
+               OR has_table_privilege('sanad_app', '"DocCounter"', 'UPDATE')
+               OR has_table_privilege('sanad_app', '"DocCounter"', 'DELETE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: sanad_app must hold NO privileges on DocCounter (ADR D5)';
+            END IF;
+          END
+          $execpriv$;
+          DO $runtime$ BEGIN
+            SET ROLE sanad_app;
+            BEGIN
+              INSERT INTO "NumberLedger" ("id") VALUES ('ci-n5-probe');
+              RAISE EXCEPTION 'N5-FAILED: application INSERT on NumberLedger was NOT refused';
+            EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+            BEGIN
+              UPDATE "NumberScopeState" SET "status" = 'VERIFIED';
+              RAISE EXCEPTION 'N5-FAILED: application UPDATE on NumberScopeState was NOT refused';
+            EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+            BEGIN
+              UPDATE "DocCounter" SET "current" = 0;
+              RAISE EXCEPTION 'N5-FAILED: application UPDATE on DocCounter was NOT refused';
+            EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+            BEGIN
+              DELETE FROM "DocCounter";
+              RAISE EXCEPTION 'N5-FAILED: application DELETE on DocCounter was NOT refused';
+            EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+            BEGIN
+              PERFORM count(*) FROM "NumberLedger";
+              RAISE EXCEPTION 'N5-FAILED: direct application read of NumberLedger was NOT refused (HARDENING §6)';
+            EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+            DECLARE refused boolean := false;
+            BEGIN
+              BEGIN
+                PERFORM allocate_doc_number('NOT-A-KIND', 'ci-probe-tenant');
+              EXCEPTION
+                WHEN insufficient_privilege THEN RAISE EXCEPTION 'N5-FAILED: allocate_doc_number EXECUTE missing for sanad_app';
+                WHEN OTHERS THEN refused := true;
+              END;
+              IF NOT refused THEN
+                RAISE EXCEPTION 'N5-FAILED: unauthorized allocation was NOT refused';
+              END IF;
+            END;
+            RESET ROLE;
+          END
+          $runtime$;
+          DO $migverify$ DECLARE applied bigint; broken bigint; BEGIN
+            SELECT count(*),
+                   count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL)
+              INTO applied, broken FROM public."_prisma_migrations";
+            IF applied <> 5 OR broken <> 0 THEN
+              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 5 applied, 0 broken)', applied, broken;
+            END IF;
+          END
+          $migverify$;
+          SQL
+          # --- record + verify the migration gate verdict (CLOSED) ---
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT rf2_close_migration_gate();
+          DO $gateverify$ DECLARE gate_status text; BEGIN
+            SELECT g."status" INTO gate_status FROM public."NumberMigrationGate" g WHERE g."gate" = 'TEMPORARY_MEMBERSHIP';
+            IF gate_status IS DISTINCT FROM 'CLOSED' THEN
+              RAISE EXCEPTION 'GATE-FAILED (N4): NumberMigrationGate=% — migration privilege closure not proven', COALESCE(gate_status, 'ABSENT');
+            END IF;
+          END
+          $gateverify$;
+          SQL
+
+      - name: Seed disposable CI database
+        run: node prisma/seed.mjs
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Production build
+        run: npm run build
