@@ -23,18 +23,16 @@ async function POST_impl(req: NextRequest) {
     const sessionKey = await getTrackKey();
     await track(tenant.id, 'checkout_started', { sessionKey });
 
-    // Resolve/create the customer record (tenant-scoped)
-    let customerId: string | null = null;
-    if (d.customer.email) {
-      const existing = await prisma.customer.findFirst({ where: { tenantId: tenant.id, OR: [{ email: d.customer.email }, { phone: d.customer.phone }] } });
-      if (existing) customerId = existing.id;
-    }
-    if (!customerId) {
-      const created = await prisma.customer.create({
-        data: { tenantId: tenant.id, name: d.customer.name, email: d.customer.email || null, phone: d.customer.phone, city: d.customer.city, status: 'ACTIVE' },
-      });
-      customerId = created.id;
-    }
+    // Resolve/create the customer record (16D-R: SECURITY DEFINER find-or-
+    // create bounded to the DB-validated storefront tenant — the slug plane
+    // holds no direct Customer DML).
+    const customerRows = await prisma.$queryRaw<{ payload: string | null }[]>`
+      SELECT sanad_store_customer_find_or_create(
+        ${d.slug}::text, ${d.customer.name}::text,
+        ${d.customer.email || null}::text, ${d.customer.phone || null}::text,
+        ${d.customer.city || null}::text) AS payload`;
+    const customerId = customerRows[0]?.payload ?? null;
+    if (!customerId) return fail(404, 'STORE_NOT_AVAILABLE');
 
     const cartKey = await getCartKey(d.slug);
     try {

@@ -1,5 +1,5 @@
 import { cookies, headers } from 'next/headers';
-import { prisma, bindScope } from '@/lib/db';
+import { prisma, bindSessionScope, bindStoreScope, authClient } from '@/lib/db';
 import { newSessionToken } from '@/lib/security/passwords';
 import { hasPermission, type Permission } from '@/lib/security/permissions';
 
@@ -27,6 +27,27 @@ type SessionPayload = {
 };
 
 /**
+ * 16D-R — set the session cookie for a freshly minted session token (token
+ * creation itself happens on the authenticator plane in the login flow).
+ */
+export async function setSessionCookie(token: string): Promise<void> {
+  const [store, https] = await Promise.all([cookies(), isHttpsRequest()]);
+  store.set(SESSION_COOKIE, token, {
+    httpOnly: true, sameSite: 'lax', path: '/', maxAge: SESSION_TTL_MS / 1000,
+    secure: https,
+  });
+}
+
+/** Authenticator-plane session minting (F-AUDIT-06): app role cannot do this. */
+export async function mintSession(userId: string): Promise<string> {
+  const token = newSessionToken();
+  const rows = await authClient().$queryRaw<{ created: boolean }[]>`
+    SELECT sanad_auth_session_create(${token}::text, ${userId}::text, ${SESSION_TTL_MS}::bigint) AS created`;
+  if (!rows[0]?.created) throw new Error('SESSION_CREATE_FAILED');
+  return token;
+}
+
+/**
  * V4.1 §3 — Session Retention: purge rows past absolute expiry or beyond the
  * retention window (idle). Called on login/register; safe to call on demand.
  */
@@ -39,11 +60,6 @@ export async function purgeExpiredSessions(): Promise<number> {
 /** Platform-scoped roles — '*' DB scope, only for protected admin surfaces. */
 function isPlatformRole(role: string): boolean {
   return role === 'PLATFORM_ADMIN' || role === 'SITE_EDITOR';
-}
-
-/** Bind the current request context to the verified session's DB scope. */
-function bindFromSession(user: SessionPayload): void {
-  bindScope(user.tenantId && !isPlatformRole(user.role) ? user.tenantId : (isPlatformRole(user.role) ? '*' : undefined), user.id);
 }
 
 /** Secure flag only when actually served over HTTPS (works behind proxies and on plain-HTTP dev). */
@@ -65,19 +81,6 @@ async function isHttpsRequest(): Promise<boolean> {
 
 export type SessionUser = SessionPayload;
 
-export async function createSession(userId: string): Promise<string> {
-  const token = newSessionToken();
-  const rows = await prisma.$queryRaw<{ created: boolean }[]>`
-    SELECT sanad_auth_session_create(${token}::text, ${userId}::text, ${SESSION_TTL_MS}::bigint) AS created`;
-  if (!rows[0]?.created) throw new Error('SESSION_CREATE_FAILED');
-  const [store, https] = await Promise.all([cookies(), isHttpsRequest()]);
-  store.set(SESSION_COOKIE, token, {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: SESSION_TTL_MS / 1000,
-    secure: https,
-  });
-  return token;
-}
-
 export async function destroySession(): Promise<void> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
@@ -98,7 +101,10 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     SELECT sanad_auth_session_lookup(${token}::text, ${SESSION_IDLE_MS}::bigint, ${SESSION_RETENTION_MS}::bigint) AS payload`;
   const payload = rows[0]?.payload ?? null;
   if (!payload) return null;
-  bindFromSession(payload);
+  // ORDER 16D-R (F-AUDIT-01): bind the session TOKEN — the DB resolves the
+  // tenant/role from the Session row itself (credential, not a forgeable
+  // label). Platform roles resolve to '*' inside the database.
+  bindSessionScope(token, payload.id);
   return payload;
 }
 
@@ -121,7 +127,8 @@ export async function requirePermission(permission: Permission): Promise<Session
 export async function requireTenantUser(permission: Permission): Promise<SessionUser> {
   const user = await requirePermission(permission);
   if (!user.tenantId || !user.tenant) throw new AuthError(403, 'NO_TENANT');
-  bindScope(user.tenantId, user.id);
+  // DB scope is already bound to the verified session (credential-resolved);
+  // this check stays an application-level assertion.
   return user;
 }
 
@@ -157,7 +164,6 @@ export async function resolveStoreTenantId(user: SessionUser, url?: URL): Promis
     }
     tenantId = resolved ?? '';
   }
-  bindScope(tenantId || undefined, user.id);
   return tenantId;
 }
 
@@ -173,7 +179,7 @@ export async function storeTenantBySlug(slug: string): Promise<SessionPayload['t
     SELECT sanad_tenant_public_by_slug(${slug}::text) AS payload`;
   const tenant = rows[0]?.payload ?? null;
   if (!tenant) return null;
-  bindScope(tenant.id, null);
+  bindStoreScope(slug);
   return tenant;
 }
 

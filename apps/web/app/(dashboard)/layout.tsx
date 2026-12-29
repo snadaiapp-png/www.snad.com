@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/auth/session';
 import { getDict } from '@/lib/locale-server';
-import { prisma, withRequestScope, scopedClient } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { permissionsFor } from '@/lib/security/permissions';
 import AppShell from '@/components/layout/app-shell';
 
@@ -14,7 +14,9 @@ async function DashboardLayout_impl({ children }: { children: React.ReactNode })
   }
 
   const { d, locale } = await getDict();
-  const unread = await scopedClient(user.tenantId ?? 'none').notification.count({ where: { tenantId: user.tenantId, read: false } });
+  // 16D-R: the verified session scope is already bound; tenant users resolve
+  // to their tenant, platform roles to '*' (tenantId: null matches nothing).
+  const unread = await prisma.notification.count({ where: { tenantId: user.tenantId, read: false } });
 
   return (
     <AppShell
