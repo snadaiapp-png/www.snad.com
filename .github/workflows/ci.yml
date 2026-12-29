@@ -276,8 +276,8 @@ jobs:
             SELECT count(*),
                    count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL)
               INTO applied, broken FROM public."_prisma_migrations";
-            IF applied <> 5 OR broken <> 0 THEN
-              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 5 applied, 0 broken)', applied, broken;
+            IF applied <> 6 OR broken <> 0 THEN
+              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 6 applied, 0 broken)', applied, broken;
             END IF;
           END
           $migverify$;
