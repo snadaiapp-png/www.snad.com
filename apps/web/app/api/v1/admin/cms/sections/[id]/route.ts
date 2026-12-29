@@ -13,7 +13,7 @@ const patchSchema = z.object({
   titleEn: z.string().max(200).nullable().optional(),
   bodyAr: z.string().max(60000).nullable().optional(), // raw HTML — sanitized below
   bodyEn: z.string().max(60000).nullable().optional(),
-  data: z.record(z.unknown()).nullable().optional(),  // JSON payload — keys sanitized below
+  data: z.record(z.string(), z.unknown()).nullable().optional(),  // JSON payload — keys sanitized below
   hidden: z.boolean().optional(),
   move: z.enum(['up', 'down', 'top', 'bottom']).optional(),
   duplicate: z.boolean().optional(),

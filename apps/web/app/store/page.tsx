@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
 import { getDict } from '@/lib/locale-server';
-import { prisma, withRequestScope, scopedClient } from '@/lib/db';
+import { prisma, withRequestScope, storeClient } from '@/lib/db';
 import { storeTenantBySlug } from '@/lib/auth/session';
 import StorefrontClient from '@/components/modules/storefront';
 import { JsonLd, productListLd } from '@/components/seo/json-ld';
@@ -28,7 +28,7 @@ async function StorePage_impl() {
   // binds the page's DB scope before any product query.
   const tenant = await storeTenantBySlug(slug);
   const items = tenant
-    ? await scopedClient(tenant.id).product.findMany({
+    ? await storeClient(slug).product.findMany({
         where: { tenantId: tenant.id, status: 'ACTIVE' },
         orderBy: { createdAt: 'desc' },
         take: 12,

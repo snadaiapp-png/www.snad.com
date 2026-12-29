@@ -28,15 +28,15 @@ async function POST_impl(req: NextRequest) {
     const result = await smartRequest(tenant.id, text);
     const sessionKey = await getTrackKey();
     await track(tenant.id, 'smart_request', { sessionKey, meta: { matched: result.matches.length } });
-    // No matching product → honest escalation: capture as a lead (real sales follow-up)
+    // No matching product → honest escalation: capture as a lead (real sales
+    // follow-up). 16D-R: Lead is a PRIVATE table — the insert goes through the
+    // SECURITY DEFINER bounded to the DB-validated storefront tenant.
     if (result.matches.length === 0 && contact?.name) {
-      await prisma.lead.create({
-        data: {
-          tenantId: tenant.id, name: contact.name.slice(0, 120), email: contact.email || null,
-          phone: contact.phone || null, source: 'WEBSITE', status: 'NEW', score: 20,
-          notes: `Smart Request (no catalog match): ${text.slice(0, 400)}`,
-        },
-      });
+      await prisma.$queryRaw<{ payload: string | null }[]>`
+        SELECT sanad_store_lead_create(
+          ${slug}::text, ${contact.name}::text, ${contact.email || null}::text,
+          ${contact.phone || null}::text,
+          ${`Smart Request (no catalog match): ${text.slice(0, 400)}`}::text) AS payload`;
     }
     return ok(result);
   } catch (e) { return handleApiError(e); }

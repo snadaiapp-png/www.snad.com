@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { scopedClient, withRequestScope, unscopedClient } from '@/lib/db';
+import { storeClient, withRequestScope, unscopedClient } from '@/lib/db';
 import ProductView from '@/components/modules/commerce/product-view';
 import { appearanceVars } from '@/lib/commerce/appearance-vars';
 import { getPublishedAppearance } from '@/lib/commerce/appearance';
@@ -27,7 +27,12 @@ async function generateMetadata_impl({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const ref = await productRefBySlug(slug);
   if (!ref) return { title: 'SNAD Store' };
-  const db = scopedClient(ref.tenantId);
+  // ORDER 16D-R: pools are credential-bound (session/slug). The product's
+  // tenant slug is resolved DB-side (Tenant read is public-reference), then
+  // the slug plane — a DB-validated ACTIVE storefront — carries the reads.
+  const tenantRow = await unscopedClient.tenant.findUnique({ where: { id: ref.tenantId }, select: { slug: true } });
+  if (!tenantRow) return { title: 'SNAD Store' };
+  const db = storeClient(tenantRow.slug);
   const product = await db.product.findUnique({ where: { slug }, select: { nameAr: true, nameEn: true, seoTitle: true, seoDescription: true, shortDescAr: true } });
   if (!product) return { title: 'SNAD Store' };
   return {
@@ -42,7 +47,9 @@ async function ProductPage_impl({ params }: Props) {
   const { slug } = await params;
   const ref = await productRefBySlug(slug);
   if (!ref) notFound();
-  const db = scopedClient(ref.tenantId);
+  const tenantRow = await unscopedClient.tenant.findUnique({ where: { id: ref.tenantId }, select: { slug: true } });
+  if (!tenantRow) notFound();
+  const db = storeClient(tenantRow.slug);
   const product = await db.product.findUnique({ where: { slug }, select: { id: true, status: true, tenantId: true } });
   if (!product || product.status !== 'ACTIVE') notFound();
   const tenant = await db.tenant.findUnique({ where: { id: product.tenantId }, select: { slug: true, currency: true } });

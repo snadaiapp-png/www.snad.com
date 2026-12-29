@@ -115,6 +115,10 @@ jobs:
           -- ORDER 16D F-PM-01: restricted data-seeding identity (explicit
           -- permissive RLS policies are granted by the 16D migration itself).
           CREATE ROLE sanad_seeder LOGIN PASSWORD 'sanad-ci-synthetic-seeder' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+          -- ORDER 16D-R F-AUDIT-06: dedicated authenticator login identity —
+          -- holds EXECUTE ONLY on the login hash-lookup + session-minting
+          -- SECURITY DEFINER functions; the application role holds neither.
+          CREATE ROLE sanad_authenticator LOGIN PASSWORD 'sanad-ci-synthetic-authenticator' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
           -- one-time membership of the migration identity (handed back at migration end)
           GRANT sanad_ledger_owner TO sanad_migrator WITH ADMIN OPTION;
           -- temporary schema-CREATE capability for the migration (withdrawn post-migration)
@@ -152,6 +156,11 @@ jobs:
                              AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
                              AND NOT rolcreaterole AND NOT rolbypassrls) THEN
               RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_seeder must be LOGIN with no elevated attributes (ORDER 16D)';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sanad_authenticator'
+                             AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                             AND NOT rolcreaterole AND NOT rolbypassrls) THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_authenticator must be LOGIN with no elevated attributes (ORDER 16D-R)';
             END IF;
             IF NOT pg_has_role('sanad_migrator', 'sanad_ledger_owner', 'member') THEN
               RAISE EXCEPTION 'VERIFY-FAILED (N3): one-time membership sanad_ledger_owner -> sanad_migrator missing';
@@ -196,6 +205,21 @@ jobs:
             END IF;
           END
           $closure$;
+          DO $authplane$ BEGIN
+            IF has_function_privilege('sanad_app', 'sanad_auth_lookup_user_by_email(text)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: login hash lookup must NOT be executable by sanad_app (F-AUDIT-06)';
+            END IF;
+            IF has_function_privilege('sanad_app', 'sanad_auth_session_create(text, text, bigint)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: session minting must NOT be executable by sanad_app (F-AUDIT-06)';
+            END IF;
+            IF NOT has_function_privilege('sanad_authenticator', 'sanad_auth_lookup_user_by_email(text)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: authenticator plane missing login lookup EXECUTE';
+            END IF;
+            IF NOT has_function_privilege('sanad_authenticator', 'sanad_auth_session_create(text, text, bigint)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: authenticator plane missing session-create EXECUTE';
+            END IF;
+          END
+          $authplane$;
           DO $execpriv$ BEGIN
             IF NOT has_function_privilege('sanad_app', 'allocate_doc_number(text, text)', 'EXECUTE') THEN
               RAISE EXCEPTION 'CLOSURE-FAILED: allocate_doc_number EXECUTE missing for sanad_app';
@@ -276,8 +300,8 @@ jobs:
             SELECT count(*),
                    count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL)
               INTO applied, broken FROM public."_prisma_migrations";
-            IF applied <> 6 OR broken <> 0 THEN
-              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 6 applied, 0 broken)', applied, broken;
+            IF applied <> 7 OR broken <> 0 THEN
+              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 7 applied, 0 broken — the 16D-R identity-plane migration is the 7th)', applied, broken;
             END IF;
           END
           $migverify$;
@@ -312,10 +336,11 @@ jobs:
       - name: Unit tests (restricted sanad_app identity)
         env:
           # ORDER 16D F-PM-01: tests execute as sanad_app (no elevated
-          # attributes) with an explicitly declared platform scope. The blanket
-          # admin identity is no longer used for any operational step.
+          # attributes). ORDER 16D-R F-AUDIT-01: the platform scope is a real
+          # DB-resolved session — vitest globalSetup mints a platform session
+          # as sanad_seeder and declares SANAD_DB_SCOPE=session:<token>.
           APP_DATABASE_URL: postgresql://sanad_app:sanad-ci-synthetic-app@localhost:5432/sanad_ci?schema=public
-          SANAD_DB_SCOPE: '*'
+          SANAD_SEED_DATABASE_URL: postgresql://sanad_seeder:sanad-ci-synthetic-seeder@localhost:5432/sanad_ci?schema=public
           PAYMENTS_MODE: 'OFF'
           SANAD_SEED_DEMO: '1'
         run: |
@@ -326,7 +351,10 @@ jobs:
       - name: Production build (prerender as restricted sanad_app identity)
         env:
           APP_DATABASE_URL: postgresql://sanad_app:sanad-ci-synthetic-app@localhost:5432/sanad_ci?schema=public
-          SANAD_DB_SCOPE: '*'
+          # ORDER 16D-R F-AUDIT-01: prerender reads run on the storefront slug
+          # plane (DB-validated ACTIVE storefront) — the '*' label scope no
+          # longer exists.
+          SANAD_DB_SCOPE: 'slug:snad-demo'
           PAYMENTS_MODE: 'OFF'
         run: |
           export DATABASE_URL="$APP_DATABASE_URL"

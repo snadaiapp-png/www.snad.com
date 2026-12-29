@@ -31,7 +31,7 @@ async function GET_impl() {
 
 const putSchema = z.object({
   group: z.enum(['branding', 'contact', 'seo', 'email', 'general']),
-  values: z.record(z.string().max(5000)),
+  values: z.record(z.string(), z.string().max(5000)),
 });
 
 async function PUT_impl(req: NextRequest) {

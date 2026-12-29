@@ -1,17 +1,32 @@
 import { notFound } from 'next/navigation';
-import { prisma, bindScope, withRequestScope, scopedClient, unscopedClient } from '@/lib/db';
+import { withRequestScope, unscopedClient } from '@/lib/db';
 import { sanitizeRichText } from '@/lib/rich-text';
 import PrintButton from '@/components/modules/commerce/print-button';
-import { transitionQuote } from '@/lib/commerce/quote-engine';
 import { getSiteSettings } from '@/lib/site-settings';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Printable quotation (§25) — public view ONLY via shareToken, for quotes in
- * SENT/VIEWED/ACCEPTED state. The customer can never alter the approved
- * document (server-rendered, read-only). First view flips SENT → VIEWED.
+ * ORDER 16D-R (F-AUDIT-01): the tenant-scoped Quotation read is session-plane
+ * ONLY — the public share view renders from the SECURITY DEFINER payload
+ * instead. The share token is the sole authorization; the status gate
+ * (SENT/VIEWED/ACCEPTED) is enforced inside the definer, and the first view
+ * flips SENT → VIEWED through the guarded mark-viewed function.
  */
+type QuotePayload = {
+  id: string; quoteNo: string; version: number; status: string;
+  createdAt: string; validUntil: string | null;
+  customerName: string; company: string | null; email: string | null;
+  phone: string | null; city: string | null; country: string | null;
+  source: string; viewedAt: string | null;
+  subtotal: number; discount: number; couponCode: string | null;
+  shippingCost: number; trainingCost: number; tax: number; total: number;
+  notes: string | null; termsAr: string | null;
+  items: { id: string; nameAr: string | null; sku: string | null; qty: number;
+    unitPrice: number; discount: number; trainingName: string | null;
+    trainingPrice: number; productSlug: string | null }[];
+};
+
 async function PrintableQuotePage_impl({
   params, searchParams,
 }: { params: Promise<{ number: string }>; searchParams: Promise<{ token?: string }> }) {
@@ -19,26 +34,20 @@ async function PrintableQuotePage_impl({
   const { token } = await searchParams;
   if (!token) notFound();
 
-  // ORDER 16D — public share-token view: the SECURITY DEFINER reference
-  // lookup enforces the token/status gate, then the request scope is bound to
-  // the quotation's tenant for all subsequent reads.
-  const refRows = await unscopedClient.$queryRaw<{ payload: { id: string; tenantId: string } | null }[]>`
-    SELECT sanad_store_quotation_ref(${number}::text, ${token}::text) AS payload`;
-  const ref = refRows[0]?.payload ?? null;
-  if (!ref) notFound();
-  const db = scopedClient(ref.tenantId);
-
-  const quote = await db.quotation.findFirst({
-    where: { quoteNo: number, shareToken: token, status: { in: ['SENT', 'VIEWED', 'ACCEPTED'] } },
-    orderBy: { version: 'desc' },
-    include: { items: { include: { product: { select: { slug: true } } } }, tenant: true },
-  });
+  const rows = await unscopedClient.$queryRaw<{ payload: QuotePayload | null }[]>`
+    SELECT sanad_store_quotation_payload(${number}::text, ${token}::text) AS payload`;
+  const quote = rows[0]?.payload ?? null;
   if (!quote) notFound();
 
-  if (quote.status === 'SENT') await transitionQuote(quote.tenantId, quote.id, 'VIEWED', db);
+  if (quote.status === 'SENT') {
+    await unscopedClient.$queryRaw<{ viewed: boolean }[]>`
+      SELECT sanad_store_quotation_mark_viewed(${number}::text, ${token}::text) AS viewed`;
+  }
 
   const contact = await getSiteSettings();
   const fmt = (v: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+  const fmtDate = (iso: string | null, opts?: Intl.DateTimeFormatOptions) =>
+    iso ? new Date(iso).toLocaleDateString('ar-SA-u-nu-latn', opts) : null;
 
   return (
     <div className="min-h-screen bg-ink-100 py-6 print:bg-white" dir="rtl">
@@ -59,8 +68,8 @@ async function PrintableQuotePage_impl({
           <div className="text-end">
             <h2 className="text-xl font-black text-ink-900">عرض سعر</h2>
             <p className="num mt-1 text-lg font-black text-sanad-700" dir="ltr">{quote.quoteNo} — V{quote.version}</p>
-            <p className="tiny-note">التاريخ: {quote.createdAt.toLocaleDateString('ar-SA-u-nu-latn')}</p>
-            {quote.validUntil && <p className="tiny-note">صالح حتى: {quote.validUntil.toLocaleDateString('ar-SA-u-nu-latn')}</p>}
+            <p className="tiny-note">التاريخ: {fmtDate(quote.createdAt)!}</p>
+            {quote.validUntil && <p className="tiny-note">صالح حتى: {fmtDate(quote.validUntil)!}</p>}
             <p className="mt-1 inline-block rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-black text-green-800">{quote.status}</p>
           </div>
         </header>
@@ -78,7 +87,7 @@ async function PrintableQuotePage_impl({
             <h3 className="text-xs font-black text-ink-400">معلومات العرض</h3>
             <p className="tiny-note mt-1">العملة: ريال سعودي (SAR)</p>
             <p className="tiny-note">المصدر: {quote.source === 'STORE' ? 'المتجر' : quote.source === 'CART' ? 'السلة' : 'إدارة المبيعات'}</p>
-            {quote.viewedAt && <p className="tiny-note">أول عرض للعميل: {quote.viewedAt.toLocaleDateString('ar-SA-u-nu-latn')}</p>}
+            {quote.viewedAt && <p className="tiny-note">أول عرض للعميل: {fmtDate(quote.viewedAt)!}</p>}
           </div>
         </section>
 
@@ -99,7 +108,7 @@ async function PrintableQuotePage_impl({
               <tr key={it.id}>
                 <td className="num border border-ink-200 p-2">{i + 1}</td>
                 <td className="border border-ink-200 p-2">
-                  <span className="font-bold">{it.nameAr ?? it.product?.slug}</span>
+                  <span className="font-bold">{it.nameAr ?? it.productSlug}</span>
                   <span className="block tiny-note" dir="ltr">{it.sku}</span>
                 </td>
                 <td className="num border border-ink-200 p-2 text-center">{it.qty}</td>
