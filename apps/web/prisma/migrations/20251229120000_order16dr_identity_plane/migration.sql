@@ -697,7 +697,7 @@ BEGIN
   END IF;
   IF v_id IS NULL THEN
     INSERT INTO public."Customer" ("id", "tenantId", "name", "email", "phone", "city", "status")
-    VALUES ('c16dr' || md5(p_name || p_email || clock_timestamp()::text || 'c'), v_tenant,
+    VALUES ('c16dr' || md5(COALESCE(p_name, '') || COALESCE(p_email, '') || clock_timestamp()::text || 'c'), v_tenant,
             p_name, p_email, p_phone, p_city, 'ACTIVE')
     RETURNING "id" INTO v_id;
   END IF;
@@ -719,7 +719,7 @@ BEGIN
     RAISE EXCEPTION 'STORE_NOT_AVAILABLE';
   END IF;
   INSERT INTO public."Lead" ("id", "tenantId", "name", "email", "phone", "source", "status", "score", "notes", "createdAt")
-  VALUES ('c16dr' || md5(p_name || clock_timestamp()::text || 'l'), v_tenant,
+  VALUES ('c16dr' || md5(COALESCE(p_name, '') || clock_timestamp()::text || 'l'), v_tenant,
           left(p_name, 120), p_email, p_phone, 'WEBSITE', 'NEW', 20, left(p_notes, 500), clock_timestamp())
   RETURNING "id" INTO v_id;
   RETURN v_id;
