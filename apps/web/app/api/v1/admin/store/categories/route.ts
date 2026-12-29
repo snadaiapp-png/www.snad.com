@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { crudList, crudCreate, crudUpdate, crudDelete } from '@/lib/commerce/crud-factory';
 
 // Categories (Admin → Store) — store-level catalog taxonomy.
@@ -10,7 +10,7 @@ const schema = z.object({
   position: z.number().int().min(0).max(999).optional().default(0),
 });
 
-export const GET = crudList({
+const GET_impl = crudList({
   model: 'category', entity: 'Category',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -18,7 +18,7 @@ export const GET = crudList({
   include: { _count: { select: { products: true } } },
 });
 
-export const POST = crudCreate({
+const POST_impl = crudCreate({
   model: 'category', entity: 'Category',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -26,7 +26,7 @@ export const POST = crudCreate({
   beforeCreate: (d) => ({ ...d, tenantId: d.tenantId }),
 });
 
-export const PATCH = crudUpdate({
+const PATCH_impl = crudUpdate({
   model: 'category', entity: 'Category',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -34,7 +34,7 @@ export const PATCH = crudUpdate({
   auditFields: (d) => ({ nameAr: d.nameAr, position: d.position }),
 });
 
-export const DELETE = crudDelete({
+const DELETE_impl = crudDelete({
   model: 'category', entity: 'Category',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -43,3 +43,8 @@ export const DELETE = crudDelete({
     return n === 0 ? { ok: true } : { ok: false, reason: 'CATEGORY_HAS_PRODUCTS' };
   },
 });
+
+export const GET = (...args: Parameters<typeof GET_impl>) => withRequestScope(() => GET_impl(...args));
+export const POST = (...args: Parameters<typeof POST_impl>) => withRequestScope(() => POST_impl(...args));
+export const PATCH = (...args: Parameters<typeof PATCH_impl>) => withRequestScope(() => PATCH_impl(...args));
+export const DELETE = (...args: Parameters<typeof DELETE_impl>) => withRequestScope(() => DELETE_impl(...args));

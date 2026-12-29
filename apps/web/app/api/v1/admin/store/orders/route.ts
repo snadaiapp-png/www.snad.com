@@ -1,13 +1,13 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { deliveryTimerPayload } from '@/lib/commerce/orders';
 
 // Orders (Admin → Store → Orders): list + detail + workflow + delivery timer.
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const user = await requirePermission('order.read');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -42,7 +42,7 @@ const patchSchema = z.object({
   .refine((d) => d.action !== 'start_execution' || d.promisedHours != null, 'PROMISED_HOURS_REQUIRED')
   .refine((d) => d.action !== 'update_estimate' || d.promisedHours != null, 'PROMISED_HOURS_REQUIRED');
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('order.update');
     const parsed = await parseBody(req, patchSchema);
@@ -82,4 +82,12 @@ export async function PATCH(req: NextRequest) {
     await audit({ tenantId, userId: user.id, action: 'STATUS_CHANGE', entity: 'Order', entityId: id, meta: { orderNo: order.orderNo, oldValue: { status: order.status, deliveryStatus: order.deliveryStatus }, newValue: { status: 'DELIVERED', deliveryStatus: 'DELIVERED' } }, ip: clientIp(req) });
     return ok(updated);
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -13,7 +13,7 @@ const addSchema = z.object({
   position: z.number().int().optional(),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.update');
     const parsed = await parseBody(req, addSchema);
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.update');
     const id = new URL(req.url).searchParams.get('id') ?? '';
@@ -44,4 +44,12 @@ export async function DELETE(req: NextRequest) {
     await audit({ tenantId: await resolveStoreTenantId(user), userId: user.id, action: 'DELETE', entity: 'ProductRelation', entityId: id, ip: clientIp(req) });
     return ok({ deleted: true });
   } catch (e) { return handleApiError(e); }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

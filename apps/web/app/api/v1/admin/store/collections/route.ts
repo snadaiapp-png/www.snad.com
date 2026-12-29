@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { withRequestScope } from '@/lib/db';
 import { z } from 'zod';
 import { crudList, crudCreate, crudUpdate, crudDelete } from '@/lib/commerce/crud-factory';
 
@@ -14,7 +15,7 @@ const schema = z.object({
   productIds: z.array(z.string()).max(50).optional(),
 });
 
-export const GET = crudList({
+const GET_impl = crudList({
   model: 'collection', entity: 'Collection',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -22,7 +23,7 @@ export const GET = crudList({
   include: { items: { include: { product: { select: { id: true, nameAr: true, nameEn: true, sku: true, slug: true } } }, orderBy: { position: 'asc' } }, _count: { select: { items: true } } },
 });
 
-export const POST = crudCreate({
+const POST_impl = crudCreate({
   model: 'collection', entity: 'Collection',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -37,7 +38,7 @@ export const POST = crudCreate({
   },
 });
 
-export const PATCH = crudUpdate({
+const PATCH_impl = crudUpdate({
   model: 'collection', entity: 'Collection',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -49,8 +50,13 @@ export const PATCH = crudUpdate({
   },
 });
 
-export const DELETE = crudDelete({
+const DELETE_impl = crudDelete({
   model: 'collection', entity: 'Collection',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
 });
+
+export const GET = (...args: Parameters<typeof GET_impl>) => withRequestScope(() => GET_impl(...args));
+export const POST = (...args: Parameters<typeof POST_impl>) => withRequestScope(() => POST_impl(...args));
+export const PATCH = (...args: Parameters<typeof PATCH_impl>) => withRequestScope(() => PATCH_impl(...args));
+export const DELETE = (...args: Parameters<typeof DELETE_impl>) => withRequestScope(() => DELETE_impl(...args));

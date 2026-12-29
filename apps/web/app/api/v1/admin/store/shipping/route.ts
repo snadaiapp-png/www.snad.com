@@ -1,13 +1,13 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 
 // Shipping engine config (Admin → Store → Shipping): zones + methods.
 // Provider-calculated rates remain NOT CONNECTED until a provider API is live.
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('store.read');
     const zones = await prisma.shippingZone.findMany({
@@ -38,7 +38,7 @@ const methodSchema = z.object({
 });
 const bodySchema = z.union([z.object({ kind: z.literal('zone'), id: z.string().optional() }).and(zoneSchema.partial()), z.object({ kind: z.literal('method'), id: z.string().optional() }).and(methodSchema.partial())]);
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('shipping.update');
     const parsed = await parseBody(req, bodySchema);
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('shipping.update');
     const parsed = await parseBody(req, bodySchema);
@@ -93,7 +93,7 @@ export async function PATCH(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const user = await requirePermission('shipping.update');
     const url = new URL(req.url);
@@ -112,4 +112,20 @@ export async function DELETE(req: NextRequest) {
     await audit({ tenantId: await resolveStoreTenantId(user), userId: user.id, action: 'DELETE', entity: 'ShippingMethod', entityId: id, ip: clientIp(req) });
     return ok({ deleted: true });
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

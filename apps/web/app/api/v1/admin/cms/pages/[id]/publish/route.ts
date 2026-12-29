@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 const actionSchema = z.object({ action: z.enum(['publish', 'unpublish']) });
 
 // DRAFT → PUBLISHED and back. Save ≠ publish: publishing is explicit.
-export async function POST(req: NextRequest, ctx: Ctx) {
+async function POST_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requirePermission('content.manage');
     const { id } = await ctx.params;
@@ -38,4 +38,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

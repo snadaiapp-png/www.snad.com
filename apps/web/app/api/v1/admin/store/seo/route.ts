@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 
 // Product SEO (Admin → Store → SEO) — centralized per-product SEO fields.
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.read');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -31,7 +31,7 @@ const patchSchema = z.object({
   featured: z.boolean().optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('seo.manage');
     const parsed = await parseBody(req, patchSchema);
@@ -44,4 +44,12 @@ export async function PATCH(req: NextRequest) {
     await audit({ tenantId, userId: user.id, action: 'UPDATE', entity: 'ProductSEO', entityId: id, meta: { oldValue: { seoTitle: existing.seoTitle, seoDescription: existing.seoDescription }, newValue: fields }, ip: clientIp(req) });
     return ok(updated);
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

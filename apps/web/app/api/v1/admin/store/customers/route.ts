@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 
 // Customers 360 (§29) — store-scoped customer records with orders/quotes/tickets.
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const session = await requirePermission('store.read');
     const tenantId = await resolveStoreTenantId(session, new URL(req.url));
@@ -34,7 +34,7 @@ const patchSchema = z.object({
   notes: z.string().max(500).optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('order.read');
     const parsed = await parseBody(req, patchSchema);
@@ -47,4 +47,12 @@ export async function PATCH(req: NextRequest) {
     await audit({ tenantId, userId: user.id, action: 'UPDATE', entity: 'Customer', entityId: id, meta: { oldValue: { status: customer.status }, newValue: fields }, ip: clientIp(req) });
     return ok(updated);
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

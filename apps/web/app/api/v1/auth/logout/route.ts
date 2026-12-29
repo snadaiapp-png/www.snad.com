@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/db';
 import { destroySession, getSessionUser, clientIp, SESSION_COOKIE } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { handleApiError } from '@/lib/api/http';
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await getSessionUser();
     await destroySession();
@@ -17,4 +18,8 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

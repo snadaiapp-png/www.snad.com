@@ -1,13 +1,13 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
 import { getPublishedPlans, computePlanTotals } from '@/lib/pricing';
 import { createVersion } from '@/lib/versions';
 
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('pricing.view');
     const [rows, published] = await Promise.all([
@@ -43,7 +43,7 @@ const createSchema = z.object({
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).default('DRAFT'),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('pricing.manage');
     const parsed = await parseBody(req, createSchema);
@@ -66,3 +66,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}

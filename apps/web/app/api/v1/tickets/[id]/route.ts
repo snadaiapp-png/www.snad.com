@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
@@ -8,7 +8,7 @@ import { slaDueDates, slaState, type TicketPriority } from '@/lib/commerce/sla';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(_req: NextRequest, ctx: Ctx) {
+async function GET_impl(_req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('tickets.view');
     const { id } = await ctx.params;
@@ -43,7 +43,7 @@ const patchSchema = z.object({
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
 });
 
-export async function PATCH(req: NextRequest, ctx: Ctx) {
+async function PATCH_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('tickets.manage');
     const tenantId = user.tenantId!;
@@ -87,4 +87,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

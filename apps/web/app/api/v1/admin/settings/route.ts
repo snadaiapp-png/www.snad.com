@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { withRequestScope } from '@/lib/db';
 import { z } from 'zod';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, parseBody, handleApiError } from '@/lib/api/http';
@@ -13,7 +14,7 @@ const GROUP_PERM: Record<SettingsGroup, 'branding.manage' | 'email.manage' | 'se
   general: 'settings.manage',
 };
 
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('dashboard.view');
     const settings = await getSiteSettings();
@@ -33,7 +34,7 @@ const putSchema = z.object({
   values: z.record(z.string().max(5000)),
 });
 
-export async function PUT(req: NextRequest) {
+async function PUT_impl(req: NextRequest) {
   try {
     const user = await requirePermission('dashboard.view'); // base gate; group perm below
     const parsed = await parseBody(req, putSchema);
@@ -49,4 +50,12 @@ export async function PUT(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PUT(...args: Parameters<typeof PUT_impl>) {
+  return withRequestScope(() => PUT_impl(...args));
 }

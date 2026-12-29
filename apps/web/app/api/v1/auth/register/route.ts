@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { hashPassword } from '@/lib/security/passwords';
 import { clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -21,7 +21,9 @@ function slugify(org: string): string {
   return `${base || 'org'}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export async function POST(req: NextRequest) {
+type RegisterResult = { tenantId: string; userId: string; slug: string };
+
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
@@ -34,18 +36,36 @@ export async function POST(req: NextRequest) {
     if (!ipLimit.allowed) return fail(429, 'RATE_LIMITED');
     await purgeExpiredSessions();
 
-    const exists = await prisma.user.findUnique({ where: { email } });
-    if (exists) return fail(409, 'EMAIL_TAKEN');
+    // ORDER 16D: tenant + OWNER user creation is one SECURITY DEFINER call
+    // (sanad_auth_register_tenant_owner) — tenant/user rows are not directly
+    // insertable by the unauthenticated context. Bounded deterministic slug
+    // retries (3), no masking of unknown errors.
+    let result: RegisterResult | null = null;
+    for (let attempt = 0; attempt < 3 && !result; attempt++) {
+      try {
+        const rows = await prisma.$queryRaw<{ payload: RegisterResult }[]>`
+          SELECT sanad_auth_register_tenant_owner(
+            ${orgName}::text, ${slugify(orgName)}::text, ${locale}::text,
+            ${name}::text, ${email}::text, ${hashPassword(password)}::text) AS payload`;
+        result = rows[0]?.payload ?? null;
+      } catch (e) {
+        const msg = String((e as { message?: string }).message ?? e);
+        if (msg.includes('EMAIL_TAKEN')) return fail(409, 'EMAIL_TAKEN');
+        if (msg.includes('SLUG_TAKEN')) continue; // regenerate slug and retry
+        throw e;
+      }
+    }
+    if (!result) return fail(409, 'ORG_SLUG_UNAVAILABLE');
+    const tenant = { id: result.tenantId, slug: result.slug };
+    const user = { id: result.userId };
 
-    const tenant = await prisma.tenant.create({
-      data: { name: orgName, slug: slugify(orgName), locale, plan: 'GROWTH', status: 'ACTIVE' },
-    });
-    const user = await prisma.user.create({
-      data: { tenantId: tenant.id, email, passwordHash: hashPassword(password), name, role: 'OWNER', locale },
-    });
     await audit({ tenantId: tenant.id, userId: user.id, action: 'SYSTEM', entity: 'Tenant', entityId: tenant.id, meta: { event: 'REGISTER', orgName }, ip: clientIp(req) });
     return ok({ tenantSlug: tenant.slug, userId: user.id }, 201);
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

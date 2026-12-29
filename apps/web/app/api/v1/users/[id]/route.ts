@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
@@ -11,7 +11,7 @@ const patchSchema = z.object({
   action: z.enum(['suspend', 'activate']),
 });
 
-export async function PATCH(req: NextRequest, ctx: Ctx) {
+async function PATCH_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('users.manage');
     const tenantId = user.tenantId!;
@@ -40,4 +40,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

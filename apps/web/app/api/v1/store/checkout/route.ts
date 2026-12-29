@@ -1,23 +1,23 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { getCartKey } from '@/lib/store/cart';
 import { createOrderFromCart, CheckoutError, deliveryTimerPayload } from '@/lib/commerce/orders';
 import { checkoutSchema } from '@/lib/commerce/checkout-schema';
 import { track, getTrackKey } from '@/lib/commerce/tracking';
 import { audit } from '@/lib/audit';
-import { clientIp } from '@/lib/auth/session';
+import { clientIp, storeTenantBySlug } from '@/lib/auth/session';
 
 // Storefront checkout — PAYMENTS=OFF. Totals/shipping/coupon/payment-method are
 // ALL recomputed and re-validated server-side; the browser can only choose.
 const schema = checkoutSchema;
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
     const d = parsed.data;
-    const tenant = await prisma.tenant.findUnique({ where: { slug: d.slug } });
+    const tenant = await storeTenantBySlug(d.slug);
     if (!tenant || tenant.status !== 'ACTIVE' || !tenant.storefrontEnabled) return fail(404, 'STORE_NOT_AVAILABLE');
 
     const sessionKey = await getTrackKey();
@@ -87,4 +87,8 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

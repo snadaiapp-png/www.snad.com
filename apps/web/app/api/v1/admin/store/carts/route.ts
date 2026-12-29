@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 
 // Carts (active) + Abandoned carts (§28) — no automated marketing without valid consent.
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.read');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('order.read');
     const parsed = await parseBody(req, z.object({ id: z.string().min(1), status: z.enum(['ACTIVE', 'ABANDONED', 'CONVERTED']) }));
@@ -53,4 +53,12 @@ export async function PATCH(req: NextRequest) {
     await audit({ tenantId, userId: user.id, action: 'STATUS_CHANGE', entity: 'Cart', entityId: cart.id, meta: { oldValue: { status: cart.status }, newValue: { status: parsed.data.status }, recoveryNote: 'No automated WhatsApp/Email marketing is sent without valid consent.' }, ip: clientIp(req) });
     return ok(updated);
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

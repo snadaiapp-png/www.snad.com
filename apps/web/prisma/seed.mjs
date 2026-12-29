@@ -2,7 +2,13 @@
 import { PrismaClient } from '@prisma/client';
 import { scryptSync, randomBytes, randomUUID } from 'node:crypto';
 
-const prisma = new PrismaClient();
+// ORDER 16D: data seeding runs as the restricted synthetic seeder identity
+// (SANAD_SEED_DATABASE_URL, explicit permissive RLS policies, no bypass);
+// the RF-2 ledger backfill stays a Test-Administration operation (ADR D7)
+// and runs on SANAD_BACKFILL_DATABASE_URL when provided.
+const prisma = new PrismaClient({
+  datasources: { db: { url: process.env.SANAD_SEED_DATABASE_URL ?? process.env.DATABASE_URL } },
+});
 const hash = (pw) => {
   const salt = randomBytes(16).toString('hex');
   return `scrypt:${salt}:${scryptSync(pw, salt, 64).toString('hex')}`;
@@ -588,7 +594,13 @@ async function main() {
   // RF-2 — provision the number ledger from the seeded evidence (idempotent
   // backfill: live documents → NumberLedger rows + VERIFIED scope states with
   // a real High-Water Mark). Requires the RF-2 migration to be deployed.
-  const backfill = await prisma.$queryRaw`SELECT rf2_backfill_scopes() AS report`;
+  // Test-Administration identity (ADR D7) — backfill EXECUTE is not granted
+  // to the application or seeder identities.
+  const backfillClient = new PrismaClient({
+    datasources: { db: { url: process.env.SANAD_BACKFILL_DATABASE_URL ?? process.env.DATABASE_URL } },
+  });
+  const backfill = await backfillClient.$queryRaw`SELECT rf2_backfill_scopes() AS report`;
+  await backfillClient.$disconnect();
   const report = backfill[0]?.report ?? {};
   console.log('RF-2 number ledger backfill:', {
     verifiedScopes: report.verified ?? null,

@@ -1,9 +1,9 @@
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser } from '@/lib/auth/session';
 import { ok, handleApiError } from '@/lib/api/http';
 import { computeInsights, forecastNextWeek } from '@/lib/ai/insights';
 
-export async function GET() {
+async function GET_impl() {
   try {
     const user = await requireTenantUser('dashboard.view');
     const tenantId = user.tenantId!;
@@ -47,4 +47,8 @@ export async function GET() {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

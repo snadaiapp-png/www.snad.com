@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { createQuoteRequest } from '@/lib/commerce/quote-engine';
 import { getStoreSettings } from '@/lib/commerce/appearance';
@@ -30,12 +31,12 @@ const schema = z.object({
   budget: z.number().positive().max(10000000).optional().nullable(),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
     const d = parsed.data;
-    const tenant = await prisma.tenant.findUnique({ where: { slug: d.slug } });
+    const tenant = await storeTenantBySlug(d.slug);
     if (!tenant || tenant.status !== 'ACTIVE' || !tenant.storefrontEnabled) return fail(404, 'STORE_NOT_AVAILABLE');
     // V4.1 §3 — RFQ feature flag gates the whole quote-request path
     const settings = await getStoreSettings(tenant.id);
@@ -75,4 +76,8 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

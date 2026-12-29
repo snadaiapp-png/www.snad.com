@@ -1,11 +1,11 @@
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/auth/session';
 import { getDict } from '@/lib/locale-server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope, scopedClient } from '@/lib/db';
 import { permissionsFor } from '@/lib/security/permissions';
 import AppShell from '@/components/layout/app-shell';
 
-export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+async function DashboardLayout_impl({ children }: { children: React.ReactNode }) {
   const user = await getSessionUser();
   if (!user) redirect('/login?stale=1');
   if (user.role === 'PLATFORM_ADMIN') redirect('/admin');
@@ -14,7 +14,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
 
   const { d, locale } = await getDict();
-  const unread = await prisma.notification.count({ where: { tenantId: user.tenantId, read: false } });
+  const unread = await scopedClient(user.tenantId ?? 'none').notification.count({ where: { tenantId: user.tenantId, read: false } });
 
   return (
     <AppShell
@@ -30,4 +30,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {children}
     </AppShell>
   );
+}
+
+export default function DashboardLayout(...args: Parameters<typeof DashboardLayout_impl>) {
+  return withRequestScope(() => DashboardLayout_impl(...args));
 }

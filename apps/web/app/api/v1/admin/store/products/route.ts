@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -53,7 +53,7 @@ const createSchema = z.object({
   videos: z.array(z.object({ url: z.string().min(1).max(500), provider: z.enum(['URL', 'YOUTUBE', 'VIMEO', 'UPLOAD']).default('URL'), posterUrl: z.string().max(500).optional().nullable(), title: z.string().max(150).optional().nullable(), caption: z.string().max(300).optional().nullable(), position: z.number().int().optional() })).max(6).optional(),
 });
 
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.read');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.create');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -116,7 +116,7 @@ const patchSchema = createSchema.partial().extend({
   action: z.enum(['publish', 'archive', 'unpublish', 'duplicate']).optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.update');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -185,7 +185,7 @@ export async function PATCH(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.archive');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -204,4 +204,20 @@ export async function DELETE(req: NextRequest) {
     await audit({ tenantId, userId: user.id, action: 'DELETE', entity: 'Product', entityId: id, meta: { sku: existing.sku }, ip: clientIp(req) });
     return ok({ deleted: true });
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { getCartKey } from '@/lib/store/cart';
 import { evaluateCoupon, resolveProductPrice } from '@/lib/commerce/pricing-engine';
@@ -23,12 +24,12 @@ async function cartSubtotal(cartKey: string, tenantId: string): Promise<number> 
   return subtotal;
 }
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
     const { slug, code } = parsed.data;
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     const subtotal = await cartSubtotal(cartKey, tenant.id);
@@ -50,14 +51,22 @@ export async function POST(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const slug = new URL(req.url).searchParams.get('slug') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant) return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     const cart = await prisma.cart.findUnique({ where: { cartKey } });
     if (cart) await prisma.cart.update({ where: { id: cart.id }, data: { couponCode: null } });
     return ok({ removed: true });
   } catch (e) { return handleApiError(e); }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

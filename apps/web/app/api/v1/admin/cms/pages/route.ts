@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
 import { createVersion } from '@/lib/versions';
 
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     await requirePermission('content.view');
     const { page, pageSize, skip, take } = paginationParams(new URL(req.url), 20);
@@ -29,7 +29,7 @@ const createSchema = z.object({
   titleEn: z.string().trim().min(2).max(200),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('content.manage');
     const parsed = await parseBody(req, createSchema);
@@ -49,4 +49,12 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

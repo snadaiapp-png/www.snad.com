@@ -1,13 +1,13 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(_req: NextRequest, ctx: Ctx) {
+async function GET_impl(_req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('customers.view');
     const { id } = await ctx.params;
@@ -35,7 +35,7 @@ const patchSchema = z.object({
   notes: z.string().max(1000).optional().or(z.literal('')),
 });
 
-export async function PATCH(req: NextRequest, ctx: Ctx) {
+async function PATCH_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('customers.manage');
     const { id } = await ctx.params;
@@ -62,7 +62,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   }
 }
 
-export async function DELETE(req: NextRequest, ctx: Ctx) {
+async function DELETE_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('customers.manage');
     const { id } = await ctx.params;
@@ -80,4 +80,16 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

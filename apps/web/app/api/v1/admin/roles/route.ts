@@ -1,9 +1,10 @@
 import { requirePermission } from '@/lib/auth/session';
+import { withRequestScope } from '@/lib/db';
 import { ok, handleApiError } from '@/lib/api/http';
 import { PERMISSIONS, permissionsFor, ROLE_LABELS } from '@/lib/security/permissions';
 
 // Role → permission matrix (read-only; matrix is defined in code, not data).
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('roles.view');
     const roles = ['PLATFORM_ADMIN', 'SITE_EDITOR', 'OWNER', 'MANAGER', 'SALES', 'SUPPORT'] as const;
@@ -17,4 +18,8 @@ export async function GET() {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

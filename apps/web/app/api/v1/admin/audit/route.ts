@@ -1,10 +1,10 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission } from '@/lib/auth/session';
 import { ok, handleApiError, paginationParams } from '@/lib/api/http';
 
 // Full audit trail (Super Admin view) — append-only; no records can be edited via UI.
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     await requirePermission('audit.view');
     const url = new URL(req.url);
@@ -32,4 +32,8 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

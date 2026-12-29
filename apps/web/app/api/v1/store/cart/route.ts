@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { getCartKey } from '@/lib/store/cart';
 import { resolveProductPrice, computeTotals, evaluateCoupon } from '@/lib/commerce/pricing-engine';
@@ -72,11 +73,11 @@ async function cartView(cartKey: string, displayCurrency: string, currencyRows?:
   };
 }
 
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const slug = url.searchParams.get('slug') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     await ensureCart(cartKey, tenant.id);
@@ -93,12 +94,12 @@ const addSchema = z.object({
   options: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, addSchema);
     if ('response' in parsed) return parsed.response;
     const { slug, productId } = parsed.data;
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant || tenant.status !== 'ACTIVE' || !tenant.storefrontEnabled) return fail(404, 'STORE_NOT_AVAILABLE');
     const product = await prisma.product.findFirst({ where: { id: productId, tenantId: tenant.id, status: 'ACTIVE' } });
     if (!product) return fail(404, 'PRODUCT_NOT_FOUND');
@@ -136,12 +137,12 @@ const patchSchema = z.object({
   note: z.string().max(500).optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, patchSchema);
     if ('response' in parsed) return parsed.response;
     const { slug, itemId } = parsed.data;
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant) return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     const item = await prisma.cartItem.findFirst({ where: { id: itemId, cartKey } });
@@ -175,12 +176,12 @@ export async function PATCH(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const slug = url.searchParams.get('slug') ?? '';
     const itemId = url.searchParams.get('itemId') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant) return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     const item = await prisma.cartItem.findFirst({ where: { id: itemId, cartKey } });
@@ -190,4 +191,20 @@ export async function DELETE(req: NextRequest) {
     await track(tenant.id, 'remove_from_cart', { sessionKey, productId: item.productId });
     return ok(await cartView(cartKey, 'SAR'));
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

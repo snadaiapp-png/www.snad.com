@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { prisma } from '@/lib/db';
+import { prisma, bindScope, withRequestScope, scopedClient, unscopedClient } from '@/lib/db';
 import { sanitizeRichText } from '@/lib/rich-text';
 import PrintButton from '@/components/modules/commerce/print-button';
 import { transitionQuote } from '@/lib/commerce/quote-engine';
@@ -12,21 +12,30 @@ export const dynamic = 'force-dynamic';
  * SENT/VIEWED/ACCEPTED state. The customer can never alter the approved
  * document (server-rendered, read-only). First view flips SENT → VIEWED.
  */
-export default async function PrintableQuotePage({
+async function PrintableQuotePage_impl({
   params, searchParams,
 }: { params: Promise<{ number: string }>; searchParams: Promise<{ token?: string }> }) {
   const { number } = await params;
   const { token } = await searchParams;
   if (!token) notFound();
 
-  const quote = await prisma.quotation.findFirst({
+  // ORDER 16D — public share-token view: the SECURITY DEFINER reference
+  // lookup enforces the token/status gate, then the request scope is bound to
+  // the quotation's tenant for all subsequent reads.
+  const refRows = await unscopedClient.$queryRaw<{ payload: { id: string; tenantId: string } | null }[]>`
+    SELECT sanad_store_quotation_ref(${number}::text, ${token}::text) AS payload`;
+  const ref = refRows[0]?.payload ?? null;
+  if (!ref) notFound();
+  const db = scopedClient(ref.tenantId);
+
+  const quote = await db.quotation.findFirst({
     where: { quoteNo: number, shareToken: token, status: { in: ['SENT', 'VIEWED', 'ACCEPTED'] } },
     orderBy: { version: 'desc' },
     include: { items: { include: { product: { select: { slug: true } } } }, tenant: true },
   });
   if (!quote) notFound();
 
-  if (quote.status === 'SENT') await transitionQuote(quote.tenantId, quote.id, 'VIEWED');
+  if (quote.status === 'SENT') await transitionQuote(quote.tenantId, quote.id, 'VIEWED', db);
 
   const contact = await getSiteSettings();
   const fmt = (v: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
@@ -126,4 +135,8 @@ export default async function PrintableQuotePage({
       </article>
     </div>
   );
+}
+
+export default function PrintableQuotePage(...args: Parameters<typeof PrintableQuotePage_impl>) {
+  return withRequestScope(() => PrintableQuotePage_impl(...args));
 }

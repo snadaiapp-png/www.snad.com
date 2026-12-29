@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
@@ -9,7 +9,7 @@ import { defaultAdminNotificationHtml, defaultAckHtml } from '@/lib/mail';
 
 const KEYS = ['contact_admin', 'contact_ack', 'contact_reply'] as const;
 
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('email.view');
     const rows = await prisma.emailTemplate.findMany();
@@ -44,7 +44,7 @@ const saveSchema = z.object({
 });
 
 // Preview → Test Send → Save → Publish. Stored HTML is sanitized (no XSS).
-export async function PUT(req: NextRequest) {
+async function PUT_impl(req: NextRequest) {
   try {
     const user = await requirePermission('email.manage');
     const parsed = await parseBody(req, saveSchema);
@@ -67,7 +67,7 @@ export async function PUT(req: NextRequest) {
 }
 
 // Preview renders stored/custom template with sample variables (server-side, sanitized output).
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     await requirePermission('email.view');
     const parsed = await parseBody(req, z.object({ key: z.enum(KEYS) }));
@@ -77,4 +77,16 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PUT(...args: Parameters<typeof PUT_impl>) {
+  return withRequestScope(() => PUT_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }
