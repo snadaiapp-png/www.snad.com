@@ -43,7 +43,7 @@
 | LEG-RT16D-3 | EntityVersion context-presence-only scoping | REMEDIATED at DB layer (platform-'*' policy only) | migration §2h |
 | LEG-RT16D-4 | AuditLog app-domain read | REMEDIATED (tenant-scoped SELECT); Message/EmailDelivery documented residual | migration §2f/§2g + doc 17 |
 | LEG-RT12D-1 | Role self-ALTER settings (inherent PG capability) | DOCUMENTED — hygiene guardrails only, owner acceptance pending | doc 17 |
-| LEG-F16D-R1..R3 | Prior remediations (open-request scope, CI migration count, npm audit round 1) | Verified still present at HEAD; extended by 16D-R commits | git log `fa491ec`/`3600d5f`/`e8e6a3c` → superseded commits `f5d4f11`/`58e7c15` |
+| LEG-F16D-R1..R3 | Prior remediations (open-request scope, CI migration count, npm audit round 1) | Verified still present at HEAD; extended by 16D-R commits | git log `fa491ec`/`3600d5f`/`e8e6a3c` → extended by the 16D-R series `5a58262` (identity plane) / `2415c2a` (deps) / `e6b0bd4` (smoke+RTM+register) / `483c393` (guest-definer id hardening) / `0c70f4c` (vitest session scope), merged as `0347057` |
 
 **Traceability summary:** 26 tracked rows; each verification is a measured
 artifact of the final HEAD (probe transcripts, audit JSON, CI blocks, committed
