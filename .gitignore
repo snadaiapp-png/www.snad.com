@@ -24,6 +24,9 @@ nohup.out
 .DS_Store
 Thumbs.db
 
+# ===== Local runtime state (DR restore-gate reference material is machine-local) =====
+.sanad-dr/
+
 # ===== Local databases (SQLite runtime) =====
 db/
 data/
