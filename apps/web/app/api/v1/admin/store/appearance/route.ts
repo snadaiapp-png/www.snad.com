@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { withRequestScope } from '@/lib/db';
 import { z } from 'zod';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp } from '@/lib/auth/session';
@@ -6,7 +7,7 @@ import { audit } from '@/lib/audit';
 import { getPublishedAppearance, getDraftAppearance, saveDraft, publishDraft, restoreVersion, listAppearanceVersions, contrastWarnings, type Appearance } from '@/lib/commerce/appearance';
 
 // Store Appearance Editor (§2): Draft → Preview → Publish → Restore + WCAG warnings.
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('store.read');
     const [published, draft, versions] = await Promise.all([
@@ -28,7 +29,7 @@ const appearanceSchema = z.object({
   sections: z.array(z.object({ id: z.string().max(40), label: z.string().max(60), visible: z.boolean(), position: z.number().int() })).max(12),
 });
 
-export async function PUT(req: NextRequest) {
+async function PUT_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.appearance.update');
     const parsed = await parseBody(req, appearanceSchema);
@@ -46,7 +47,7 @@ const actionSchema = z.object({
   versionNo: z.number().int().min(1).optional(),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.appearance.update');
     const parsed = await parseBody(req, actionSchema);
@@ -64,4 +65,16 @@ export async function POST(req: NextRequest) {
     await audit({ tenantId: user.tenantId, userId: user.id, action: 'UPDATE', entity: 'StoreAppearanceDraft', entityId: 'store', meta: { restoredFrom: versionNo }, ip: clientIp(req) });
     return ok({ draft: restored, warnings: contrastWarnings(restored.tokens) });
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PUT(...args: Parameters<typeof PUT_impl>) {
+  return withRequestScope(() => PUT_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

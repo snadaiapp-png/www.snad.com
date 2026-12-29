@@ -1,16 +1,17 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, handleApiError } from '@/lib/api/http';
 import { searchCatalog, slugify } from '@/lib/commerce/search';
 import { track, getTrackKey } from '@/lib/commerce/tracking';
 
 // Public storefront catalog — filters/sort/pagination computed server-side on
 // server-resolved prices. Records search events (journey tracking §27).
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const slug = url.searchParams.get('slug') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     if (!tenant.storefrontEnabled) return ok({ storeClosed: true, storeNameAr: tenant.storeNameAr, storeNameEn: tenant.storeNameEn });
 
@@ -50,4 +51,8 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

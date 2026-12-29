@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { audit } from '@/lib/audit';
 import { clientIp } from '@/lib/auth/session';
 import { deliverContactNotification, deliverContactAck, smtpConfigured, supportEmail } from '@/lib/mail';
@@ -37,7 +37,7 @@ function rateLimited(ip: string): boolean {
   return rec.count > MAX_PER_WINDOW;
 }
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const ip = clientIp(req);
     if (rateLimited(ip)) return fail(429, 'RATE_LIMITED');
@@ -77,4 +77,8 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

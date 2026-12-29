@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, handleApiError } from '@/lib/api/http';
@@ -7,7 +7,7 @@ import { nextDocNumber } from '@/lib/numbering';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function POST(req: NextRequest, ctx: Ctx) {
+async function POST_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('invoices.manage');
     const tenantId = user.tenantId!;
@@ -39,4 +39,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

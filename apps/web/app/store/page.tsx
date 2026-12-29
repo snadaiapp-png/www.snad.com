@@ -1,7 +1,8 @@
 import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
 import { getDict } from '@/lib/locale-server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope, scopedClient } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import StorefrontClient from '@/components/modules/storefront';
 import { JsonLd, productListLd } from '@/components/seo/json-ld';
 
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/store' },
 };
 
-export default async function StorePage() {
+async function StorePage_impl() {
   const { d, locale } = await getDict();
   const store = await cookies();
   // Default development storefront slug; cart/checkout pass it through.
@@ -23,9 +24,11 @@ export default async function StorePage() {
   // with SANAD_SEED_DEMO=1. A production environment serving real commercial
   // data (NODE_ENV=production, SANAD_SEED_DEMO unset) never shows the notice.
   const demoData = process.env.NODE_ENV !== 'production' || process.env.SANAD_SEED_DEMO === '1';
-  const tenant = await prisma.tenant.findUnique({ where: { slug }, select: { id: true } });
+  // ORDER 16D — the slug resolves through the SECURITY DEFINER lookup and
+  // binds the page's DB scope before any product query.
+  const tenant = await storeTenantBySlug(slug);
   const items = tenant
-    ? await prisma.product.findMany({
+    ? await scopedClient(tenant.id).product.findMany({
         where: { tenantId: tenant.id, status: 'ACTIVE' },
         orderBy: { createdAt: 'desc' },
         take: 12,
@@ -45,4 +48,8 @@ export default async function StorePage() {
       <StorefrontClient d={d} locale={locale} slug={slug} demoData={demoData} />
     </>
   );
+}
+
+export default function StorePage(...args: Parameters<typeof StorePage_impl>) {
+  return withRequestScope(() => StorePage_impl(...args));
 }

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -14,7 +14,7 @@ const addSchema = z.object({
   isMain: z.boolean().optional().default(false),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.update');
     const tenantId = await resolveStoreTenantId(user);
@@ -41,7 +41,7 @@ const patchSchema = z.object({
   isMain: z.boolean().optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.update');
     const parsed = await parseBody(req, patchSchema);
@@ -56,7 +56,7 @@ export async function PATCH(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.update');
     const id = new URL(req.url).searchParams.get('id') ?? '';
@@ -66,4 +66,16 @@ export async function DELETE(req: NextRequest) {
     await audit({ tenantId: await resolveStoreTenantId(user), userId: user.id, action: 'DELETE', entity: 'ProductImage', entityId: id, meta: { productId: existing.productId }, ip: clientIp(req) });
     return ok({ deleted: true });
   } catch (e) { return handleApiError(e); }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

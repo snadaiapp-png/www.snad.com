@@ -1,9 +1,9 @@
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission } from '@/lib/auth/session';
 import { ok, handleApiError } from '@/lib/api/http';
 
 // Platform admin console — cross-tenant metadata ONLY (never tenant business data).
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('admin.platform');
     const [tenants, usersCount, ordersCount, ticketsCount, invoicesCount] = await Promise.all([
@@ -27,4 +27,8 @@ export async function GET() {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

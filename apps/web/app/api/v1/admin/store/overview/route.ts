@@ -1,10 +1,10 @@
 import { NextRequest } from 'next/server';
 import { ok, handleApiError } from '@/lib/api/http';
 import { requirePermission, resolveStoreTenantId } from '@/lib/auth/session';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 
 // Store Overview KPIs (Admin → Store) — real aggregates only.
-export async function GET() {
+async function GET_impl() {
   try {
     const user = await requirePermission('store.read');
     const tenantId = await resolveStoreTenantId(user);
@@ -33,4 +33,8 @@ export async function GET() {
       paymentsMode: 'OFF',
     });
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

@@ -1,11 +1,11 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 
-export async function GET() {
+async function GET_impl() {
   try {
     const user = await requireTenantUser('categories.view');
     const rows = await prisma.category.findMany({
@@ -24,7 +24,7 @@ const createSchema = z.object({
   nameEn: z.string().min(2).max(100),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requireTenantUser('categories.manage');
     const parsed = await parseBody(req, createSchema);
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
 
 const patchSchema = z.object({ id: z.string().min(1), nameAr: z.string().min(2).max(100).optional(), nameEn: z.string().min(2).max(100).optional() });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requireTenantUser('categories.manage');
     const parsed = await parseBody(req, patchSchema);
@@ -55,7 +55,7 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const user = await requireTenantUser('categories.manage');
     const id = new URL(req.url).searchParams.get('id') ?? '';
@@ -70,4 +70,20 @@ export async function DELETE(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

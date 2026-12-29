@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
@@ -8,7 +8,7 @@ import { saveSettingsGroup, SETTING_DEFAULTS } from '@/lib/site-settings';
 import { createVersion } from '@/lib/versions';
 
 // Version history for settings groups / CMS pages / pricing plans — GET list, POST restore (append-only).
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     await requirePermission('dashboard.view');
     const url = new URL(req.url);
@@ -54,7 +54,7 @@ function pick(snapshot: Record<string, unknown>, fields: readonly string[]): Rec
   return out;
 }
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('dashboard.view');
     const parsed = await parseBody(req, restoreSchema);
@@ -113,4 +113,12 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

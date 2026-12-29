@@ -1,11 +1,11 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, handleApiError, paginationParams } from '@/lib/api/http';
 import { supportEmail, smtpConfigured } from '@/lib/mail';
 
 // Admin → Contact Messages inbox (durable DB records + delivery status).
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     await requirePermission('contacts.view');
     const url = new URL(req.url);
@@ -34,4 +34,8 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

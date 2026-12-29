@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { withRequestScope } from '@/lib/db';
 import { z } from 'zod';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
@@ -8,7 +9,7 @@ import { sendTestEmail } from '@/lib/mail';
 const schema = z.object({ toEmail: z.string().trim().email().max(120) });
 
 // Admin → Email → Test Send (real attempt, honest result, ledgered).
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('email.manage');
     const parsed = await parseBody(req, schema);
@@ -22,4 +23,8 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

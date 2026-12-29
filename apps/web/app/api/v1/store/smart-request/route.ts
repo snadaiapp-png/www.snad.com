@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { smartRequest } from '@/lib/commerce/assistant-commerce';
 import { track, getTrackKey } from '@/lib/commerce/tracking';
@@ -17,12 +18,12 @@ const schema = z.object({
   }).optional(),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
     const { slug, text, contact } = parsed.data;
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant || tenant.status !== 'ACTIVE' || !tenant.storefrontEnabled) return fail(404, 'STORE_NOT_AVAILABLE');
     const result = await smartRequest(tenant.id, text);
     const sessionKey = await getTrackKey();
@@ -39,4 +40,8 @@ export async function POST(req: NextRequest) {
     }
     return ok(result);
   } catch (e) { return handleApiError(e); }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

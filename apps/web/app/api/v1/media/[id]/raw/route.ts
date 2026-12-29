@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/db';
 import { readAssetBytes } from '@/lib/media';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // Public media serving — only non-archived assets, immutable cache.
 // Uploaded SVGs are already sanitized at upload time (no script/event handlers).
-export async function GET(_req: NextRequest, ctx: Ctx) {
+async function GET_impl(_req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   if (!/^[a-z0-9]{8,32}$/.test(id)) {
     return NextResponse.json({ ok: false, error: { code: 'NOT_FOUND' } }, { status: 404 });
@@ -21,4 +22,8 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
       'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(asset.filename)}`,
     },
   });
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -8,7 +8,7 @@ import { listCurrencies, rateProvenance } from '@/lib/commerce/currency-engine';
 
 // Currencies (Admin → Store → Currencies) — MANUAL override with audit.
 // A rate-provider connection would flip source=PROVIDER; until then honest MANUAL.
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('store.read');
     const rows = await listCurrencies();
@@ -26,7 +26,7 @@ const createSchema = z.object({
   active: z.boolean().optional().default(true),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('currency.update');
     const parsed = await parseBody(req, createSchema);
@@ -55,7 +55,7 @@ const patchSchema = z.object({
   active: z.boolean().optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('currency.update');
     const parsed = await parseBody(req, patchSchema);
@@ -75,7 +75,7 @@ export async function PATCH(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const user = await requirePermission('currency.update');
     const code = (new URL(req.url).searchParams.get('code') ?? '').toUpperCase();
@@ -86,4 +86,20 @@ export async function DELETE(req: NextRequest) {
     await audit({ userId: user.id, tenantId: user.tenantId, action: 'DELETE', entity: 'Currency', entityId: code, ip: clientIp(req) });
     return ok({ deleted: true });
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

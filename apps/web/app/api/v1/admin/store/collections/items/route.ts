@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -11,7 +11,7 @@ const patchSchema = z.object({
   productIds: z.array(z.string()).max(50),
 });
 
-export async function PUT(req: NextRequest) {
+async function PUT_impl(req: NextRequest) {
   try {
     const user = await requirePermission('product.update');
     const parsed = await parseBody(req, patchSchema);
@@ -28,4 +28,8 @@ export async function PUT(req: NextRequest) {
     });
     return ok({ updated: true, count: productIds.length });
   } catch (e) { return handleApiError(e); }
+}
+
+export function PUT(...args: Parameters<typeof PUT_impl>) {
+  return withRequestScope(() => PUT_impl(...args));
 }

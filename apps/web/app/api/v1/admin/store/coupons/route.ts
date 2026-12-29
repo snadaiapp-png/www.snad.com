@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { withRequestScope } from '@/lib/db';
 import { z } from 'zod';
 import { crudList, crudCreate, crudUpdate, crudDelete, isoDate } from '@/lib/commerce/crud-factory';
 
@@ -13,14 +14,14 @@ const schema = z.object({
   status: z.enum(['ACTIVE', 'PAUSED', 'ARCHIVED']).optional(),
 });
 
-export const GET = crudList({
+const GET_impl = crudList({
   model: 'coupon', entity: 'Coupon',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'offer.update',
   orderBy: { createdAt: 'desc' },
 });
 
-export const POST = crudCreate({
+const POST_impl = crudCreate({
   model: 'coupon', entity: 'Coupon',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'offer.create',
@@ -33,7 +34,7 @@ export const POST = crudCreate({
   },
 });
 
-export const PATCH = crudUpdate({
+const PATCH_impl = crudUpdate({
   model: 'coupon', entity: 'Coupon',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'offer.update',
@@ -48,8 +49,13 @@ export const PATCH = crudUpdate({
   auditFields: (d) => ({ code: d.code, type: d.type, value: d.value, status: d.status }),
 });
 
-export const DELETE = crudDelete({
+const DELETE_impl = crudDelete({
   model: 'coupon', entity: 'Coupon',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'offer.update',
 });
+
+export const GET = (...args: Parameters<typeof GET_impl>) => withRequestScope(() => GET_impl(...args));
+export const POST = (...args: Parameters<typeof POST_impl>) => withRequestScope(() => POST_impl(...args));
+export const PATCH = (...args: Parameters<typeof PATCH_impl>) => withRequestScope(() => PATCH_impl(...args));
+export const DELETE = (...args: Parameters<typeof DELETE_impl>) => withRequestScope(() => DELETE_impl(...args));

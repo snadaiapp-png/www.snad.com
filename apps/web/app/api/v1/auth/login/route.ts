@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { verifyPassword } from '@/lib/security/passwords';
 import { createSession, clientIp, purgeExpiredSessions } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -13,7 +13,13 @@ const schema = z.object({
   password: z.string().min(1).max(100),
 });
 
-export async function POST(req: NextRequest) {
+type LookupPayload = {
+  id: string; tenantId: string | null; email: string; passwordHash: string;
+  name: string; role: string; status: string; locale: string;
+  tenant: { id: string; status: string } | null;
+};
+
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
@@ -31,7 +37,11 @@ export async function POST(req: NextRequest) {
     // V4.1 §3 — retention sweep piggybacks on authentication traffic
     await purgeExpiredSessions();
 
-    const user = await prisma.user.findUnique({ where: { email }, include: { tenant: true } });
+    // ORDER 16D (RLS-01): the only path that returns the password hash is the
+    // SECURITY DEFINER lookup — sanad_app has no SELECT on the hash column.
+    const rows = await prisma.$queryRaw<{ payload: LookupPayload | null }[]>`
+      SELECT sanad_auth_lookup_user_by_email(${email}::text) AS payload`;
+    const user = rows[0]?.payload ?? null;
     if (!user || !verifyPassword(password, user.passwordHash)) {
       // consume failure slots (the only thing that can trip the limiter)
       rateLimit(ipKey, 10, 15 * 60_000);
@@ -54,4 +64,8 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

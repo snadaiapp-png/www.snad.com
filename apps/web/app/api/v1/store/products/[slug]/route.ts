@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, handleApiError } from '@/lib/api/http';
 import { resolveProductPrice } from '@/lib/commerce/pricing-engine';
 import { recommendForProduct } from '@/lib/commerce/recommendations';
@@ -9,12 +10,12 @@ import { sanitizeRichText } from '@/lib/rich-text';
 
 // Public product detail — price resolved server-side at request time.
 // Reviews: verified + published only (§6: never show unverified reviews).
-export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+async function GET_impl(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params;
     const url = new URL(req.url);
     const storeSlug = url.searchParams.get('slug') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug: storeSlug } });
+    const tenant = await storeTenantBySlug(storeSlug);
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
 
     const product = await prisma.product.findUnique({
@@ -91,4 +92,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

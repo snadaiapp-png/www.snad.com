@@ -10,6 +10,16 @@
 # (revocation → independent verification → NumberMigrationGate CLOSED →
 # runtime protection) follows it. No production targets, no production
 # credentials, synthetic CI-only identities, fail-closed at every step.
+#
+# ORDER 16D (F-PM-01 remediation — CI runtime identity gap): operational
+# steps now run under RESTRICTED identities instead of the admin one:
+#   * seed data      → sanad_seeder (explicit permissive RLS policies, no bypass)
+#   * ledger backfill→ Test Administration (ADR D7 — administration operation)
+#   * unit tests     → sanad_app  (SANAD_DB_SCOPE='*' declares the scope)
+#   * production build/prerender → sanad_app + SANAD_DB_SCOPE='*'
+# Migrations remain a Test-Administration operation (ADR §7 trust model: the
+# RF-2 grant model executes schema-owner-privileged GRANT statements). Every
+# restricted identity is NOBYPASSRLS / NOSUPERUSER / NOCREATEDB / NOCREATEROLE.
 name: CI
 
 on:
@@ -102,6 +112,9 @@ jobs:
           CREATE ROLE sanad_backup NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
           CREATE ROLE sanad_auditor NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
           CREATE ROLE sanad_migrator LOGIN PASSWORD 'sanad-ci-synthetic-migrator' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+          -- ORDER 16D F-PM-01: restricted data-seeding identity (explicit
+          -- permissive RLS policies are granted by the 16D migration itself).
+          CREATE ROLE sanad_seeder LOGIN PASSWORD 'sanad-ci-synthetic-seeder' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
           -- one-time membership of the migration identity (handed back at migration end)
           GRANT sanad_ledger_owner TO sanad_migrator WITH ADMIN OPTION;
           -- temporary schema-CREATE capability for the migration (withdrawn post-migration)
@@ -134,6 +147,11 @@ jobs:
                              AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
                              AND NOT rolcreaterole AND NOT rolbypassrls) THEN
               RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_migrator must be LOGIN with no elevated attributes';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sanad_seeder'
+                             AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
+                             AND NOT rolcreaterole AND NOT rolbypassrls) THEN
+              RAISE EXCEPTION 'VERIFY-FAILED (N2): sanad_seeder must be LOGIN with no elevated attributes (ORDER 16D)';
             END IF;
             IF NOT pg_has_role('sanad_migrator', 'sanad_ledger_owner', 'member') THEN
               RAISE EXCEPTION 'VERIFY-FAILED (N3): one-time membership sanad_ledger_owner -> sanad_migrator missing';
@@ -258,8 +276,8 @@ jobs:
             SELECT count(*),
                    count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL)
               INTO applied, broken FROM public."_prisma_migrations";
-            IF applied <> 5 OR broken <> 0 THEN
-              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 5 applied, 0 broken)', applied, broken;
+            IF applied <> 6 OR broken <> 0 THEN
+              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 6 applied, 0 broken)', applied, broken;
             END IF;
           END
           $migverify$;
@@ -276,7 +294,13 @@ jobs:
           $gateverify$;
           SQL
 
-      - name: Seed disposable CI database
+      - name: Seed disposable CI database (restricted seeder identity)
+        env:
+          # ORDER 16D F-PM-01: data seeding no longer runs as the admin identity.
+          SANAD_SEED_DATABASE_URL: postgresql://sanad_seeder:sanad-ci-synthetic-seeder@localhost:5432/sanad_ci?schema=public
+          SANAD_BACKFILL_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci?schema=public
+          PAYMENTS_MODE: 'OFF'
+          SANAD_SEED_DEMO: '1'
         run: node prisma/seed.mjs
 
       - name: Typecheck
@@ -285,8 +309,26 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Unit tests
-        run: npm run test:unit
+      - name: Unit tests (restricted sanad_app identity)
+        env:
+          # ORDER 16D F-PM-01: tests execute as sanad_app (no elevated
+          # attributes) with an explicitly declared platform scope. The blanket
+          # admin identity is no longer used for any operational step.
+          APP_DATABASE_URL: postgresql://sanad_app:sanad-ci-synthetic-app@localhost:5432/sanad_ci?schema=public
+          SANAD_DB_SCOPE: '*'
+          PAYMENTS_MODE: 'OFF'
+          SANAD_SEED_DEMO: '1'
+        run: |
+          export DATABASE_URL="$APP_DATABASE_URL"
+          export DIRECT_URL="$APP_DATABASE_URL"
+          npm run test:unit
 
-      - name: Production build
-        run: npm run build
+      - name: Production build (prerender as restricted sanad_app identity)
+        env:
+          APP_DATABASE_URL: postgresql://sanad_app:sanad-ci-synthetic-app@localhost:5432/sanad_ci?schema=public
+          SANAD_DB_SCOPE: '*'
+          PAYMENTS_MODE: 'OFF'
+        run: |
+          export DATABASE_URL="$APP_DATABASE_URL"
+          export DIRECT_URL="$APP_DATABASE_URL"
+          npm run build

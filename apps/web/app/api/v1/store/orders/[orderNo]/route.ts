@@ -1,17 +1,18 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, handleApiError } from '@/lib/api/http';
 import { deliveryTimerPayload } from '@/lib/commerce/orders';
 
 // Public order status + delivery timer. Guard: orderNo + matching contact phone
 // (last 4 digits) — the timer source of truth is the server, never the browser.
-export async function GET(req: NextRequest, { params }: { params: Promise<{ orderNo: string }> }) {
+async function GET_impl(req: NextRequest, { params }: { params: Promise<{ orderNo: string }> }) {
   try {
     const { orderNo } = await params;
     const url = new URL(req.url);
     const slug = url.searchParams.get('slug') ?? '';
     const phoneTail = url.searchParams.get('phone') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     const order = await prisma.order.findFirst({
       where: { tenantId: tenant.id, orderNo },
@@ -47,4 +48,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ orde
       serverTime: new Date().toISOString(),
     });
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

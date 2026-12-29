@@ -6,6 +6,7 @@
  * a new version (V2, V3…) with full history in EntityVersion.
  */
 import { prisma } from '@/lib/db';
+import type { PrismaClient } from '@prisma/client';
 import { nextDocNumber, nextRequestSequence } from '@/lib/numbering';
 import { evaluateCoupon, computeTotals, resolveProductPrice, round2 } from './pricing-engine';
 import { randomBytes } from 'node:crypto';
@@ -184,15 +185,15 @@ export async function saveQuoteVersion(params: {
   return { quotation: created, newVersion: true, previousId: prev.id };
 }
 
-export async function transitionQuote(tenantId: string, quoteId: string, next: string): Promise<{ ok: boolean; reason?: string }> {
-  const q = await prisma.quotation.findFirst({ where: { id: quoteId, tenantId } });
+export async function transitionQuote(tenantId: string, quoteId: string, next: string, db: PrismaClient = prisma): Promise<{ ok: boolean; reason?: string }> {
+  const q = await db.quotation.findFirst({ where: { id: quoteId, tenantId } });
   if (!q) return { ok: false, reason: 'QUOTE_NOT_FOUND' };
   const allowed = QUOTE_TRANSITIONS[q.status] ?? [];
   if (!allowed.includes(next)) return { ok: false, reason: `INVALID_TRANSITION:${q.status}->${next}` };
   const patch: Record<string, unknown> = { status: next };
   if (next === 'SENT') { patch.sentAt = new Date(); patch.shareToken = randomBytes(16).toString('hex'); }
   if (next === 'VIEWED') patch.viewedAt = new Date();
-  await prisma.quotation.update({ where: { id: quoteId }, data: patch });
+  await db.quotation.update({ where: { id: quoteId }, data: patch });
   return { ok: true };
 }
 

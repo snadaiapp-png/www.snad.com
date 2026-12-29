@@ -1,5 +1,5 @@
 import { cookies, headers } from 'next/headers';
-import { prisma } from '@/lib/db';
+import { prisma, bindScope } from '@/lib/db';
 import { newSessionToken } from '@/lib/security/passwords';
 import { hasPermission, type Permission } from '@/lib/security/permissions';
 
@@ -10,21 +10,40 @@ import { SESSION_TTL_MS, SESSION_IDLE_MS, SESSION_RETENTION_MS, isSessionExpired
 export { SESSION_IDLE_MS, SESSION_RETENTION_MS, isSessionExpired, isSessionIdle };
 
 /**
+ * ORDER 16D — session lifecycle lives entirely in SECURITY DEFINER functions
+ * (sanad_auth_session_*): sanad_app holds ZERO direct privileges on the
+ * Session table (RLS-04). Password hashes are never read through table grants
+ * (RLS-01) — the login lookup function is the only path that returns one.
+ */
+
+type SessionPayload = {
+  id: string; email: string; name: string; role: string;
+  tenantId: string | null; locale: string;
+  tenant: {
+    id: string; name: string; slug: string; status: string; currency: string;
+    taxRate: number; locale: string; plan: string; storefrontEnabled: boolean;
+    storeNameAr: string; storeNameEn: string;
+  } | null;
+};
+
+/**
  * V4.1 §3 — Session Retention: purge rows past absolute expiry or beyond the
  * retention window (idle). Called on login/register; safe to call on demand.
  */
 export async function purgeExpiredSessions(): Promise<number> {
-  const now = Date.now();
-  const res = await prisma.session.deleteMany({
-    where: {
-      OR: [
-        { expiresAt: { lt: new Date(now) } },
-        { lastSeenAt: { lt: new Date(now - SESSION_RETENTION_MS) } },
-        { AND: [{ lastSeenAt: null }, { createdAt: { lt: new Date(now - SESSION_RETENTION_MS) } }] },
-      ],
-    },
-  });
-  return res.count;
+  const rows = await prisma.$queryRaw<{ purge: number }[]>`
+    SELECT sanad_auth_session_purge(${SESSION_RETENTION_MS}::bigint) AS purge`;
+  return Number(rows[0]?.purge ?? 0);
+}
+
+/** Platform-scoped roles — '*' DB scope, only for protected admin surfaces. */
+function isPlatformRole(role: string): boolean {
+  return role === 'PLATFORM_ADMIN' || role === 'SITE_EDITOR';
+}
+
+/** Bind the current request context to the verified session's DB scope. */
+function bindFromSession(user: SessionPayload): void {
+  bindScope(user.tenantId && !isPlatformRole(user.role) ? user.tenantId : (isPlatformRole(user.role) ? '*' : undefined), user.id);
 }
 
 /** Secure flag only when actually served over HTTPS (works behind proxies and on plain-HTTP dev). */
@@ -44,23 +63,13 @@ async function isHttpsRequest(): Promise<boolean> {
   return false;
 }
 
-export type SessionUser = {
-  id: string;
-  email: string;
-  name: string;
-  role: string;
-  tenantId: string | null;
-  locale: string;
-  tenant: {
-    id: string; name: string; slug: string; status: string; currency: string;
-    taxRate: number; locale: string; plan: string; storefrontEnabled: boolean;
-    storeNameAr: string; storeNameEn: string;
-  } | null;
-};
+export type SessionUser = SessionPayload;
 
 export async function createSession(userId: string): Promise<string> {
   const token = newSessionToken();
-  await prisma.session.create({ data: { id: token, userId, expiresAt: new Date(Date.now() + SESSION_TTL_MS) } });
+  const rows = await prisma.$queryRaw<{ created: boolean }[]>`
+    SELECT sanad_auth_session_create(${token}::text, ${userId}::text, ${SESSION_TTL_MS}::bigint) AS created`;
+  if (!rows[0]?.created) throw new Error('SESSION_CREATE_FAILED');
   const [store, https] = await Promise.all([cookies(), isHttpsRequest()]);
   store.set(SESSION_COOKIE, token, {
     httpOnly: true, sameSite: 'lax', path: '/', maxAge: SESSION_TTL_MS / 1000,
@@ -73,7 +82,8 @@ export async function destroySession(): Promise<void> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) {
-    await prisma.session.deleteMany({ where: { id: token } });
+    await prisma.$queryRaw<{ revoked: number }[]>`
+      SELECT sanad_auth_session_revoke(${token}::text) AS revoked`;
     store.delete(SESSION_COOKIE);
   }
 }
@@ -82,37 +92,14 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const session = await prisma.session.findUnique({
-    where: { id: token },
-    include: { user: { include: { tenant: true } } },
-  });
-  if (!session) return null;
-  if (isSessionExpired(session.expiresAt)) {
-    await prisma.session.deleteMany({ where: { id: token } });
-    return null;
-  }
-  if (isSessionIdle(session.lastSeenAt, session.createdAt)) {
-    // V4.1 §3 — idle timeout: revoke silently
-    await prisma.session.deleteMany({ where: { id: token } });
-    return null;
-  }
-  // touch lastSeenAt (idle tracking)
-  await prisma.session.update({ where: { id: token }, data: { lastSeenAt: new Date() } });
-  const u = session.user;
-  if (u.status !== 'ACTIVE') return null;
-  if (u.tenant && u.tenant.status !== 'ACTIVE') return null;
-  return {
-    id: u.id, email: u.email, name: u.name, role: u.role,
-    tenantId: u.tenantId, locale: u.locale,
-    tenant: u.tenant
-      ? {
-          id: u.tenant.id, name: u.tenant.name, slug: u.tenant.slug, status: u.tenant.status,
-          currency: u.tenant.currency, taxRate: u.tenant.taxRate, locale: u.tenant.locale,
-          plan: u.tenant.plan, storefrontEnabled: u.tenant.storefrontEnabled,
-          storeNameAr: u.tenant.storeNameAr, storeNameEn: u.tenant.storeNameEn,
-        }
-      : null,
-  };
+  // Single SECURITY DEFINER round-trip: expiry/idle/retention enforcement,
+  // lastSeenAt touch, user+tenant ACTIVE checks, payload assembly.
+  const rows = await prisma.$queryRaw<{ payload: SessionPayload | null }[]>`
+    SELECT sanad_auth_session_lookup(${token}::text, ${SESSION_IDLE_MS}::bigint, ${SESSION_RETENTION_MS}::bigint) AS payload`;
+  const payload = rows[0]?.payload ?? null;
+  if (!payload) return null;
+  bindFromSession(payload);
+  return payload;
 }
 
 export class AuthError extends Error {
@@ -134,6 +121,7 @@ export async function requirePermission(permission: Permission): Promise<Session
 export async function requireTenantUser(permission: Permission): Promise<SessionUser> {
   const user = await requirePermission(permission);
   if (!user.tenantId || !user.tenant) throw new AuthError(403, 'NO_TENANT');
+  bindScope(user.tenantId, user.id);
   return user;
 }
 
@@ -144,20 +132,49 @@ export function clientIp(req: Request): string {
 }
 
 /**
- * Resolve the store (tenant) an admin API call operates on.
- * Tenant users are locked to their own tenant (isolation); platform admins
- * (tenantId null) operate on the platform storefront tenant (snad-demo) or an
- * explicit ?tenantId — cross-tenant data is never silently exposed.
+ * Resolve the store (tenant) an admin API call operates on, and bind the
+ * request's DB scope to it. Tenant users are locked to their own tenant
+ * (isolation); platform admins (tenantId null) operate on the platform
+ * storefront tenant (snad-demo) or an explicit ?tenantId — cross-tenant data
+ * is never silently exposed, and the DB layer re-asserts the same boundary.
  */
 export async function resolveStoreTenantId(user: SessionUser, url?: URL): Promise<string> {
-  if (user.tenantId) return user.tenantId;
-  const explicit = url?.searchParams.get('tenantId');
-  if (explicit) {
-    const t = await prisma.tenant.findUnique({ where: { id: explicit } });
-    if (t) return t.id;
+  let tenantId: string;
+  if (user.tenantId) {
+    tenantId = user.tenantId;
+  } else {
+    const explicit = url?.searchParams.get('tenantId');
+    let resolved: string | null = null;
+    if (explicit) {
+      const rows = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Tenant" WHERE "id" = ${explicit} LIMIT 1`;
+      resolved = rows[0]?.id ?? null;
+    }
+    if (!resolved) {
+      const rows = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Tenant" WHERE "slug" = 'snad-demo' LIMIT 1`;
+      resolved = rows[0]?.id ?? null;
+    }
+    tenantId = resolved ?? '';
   }
-  const store = await prisma.tenant.findFirst({ where: { slug: 'snad-demo' } });
-  return store?.id ?? '';
+  bindScope(tenantId || undefined, user.id);
+  return tenantId;
+}
+
+/**
+ * ORDER 16D — public storefront tenancy: derive the store from its slug via
+ * the SECURITY DEFINER lookup (ACTIVE tenants only), then bind the request's
+ * DB scope to the resolved tenant. Client-supplied slugs only ever select a
+ * validated ACTIVE tenant — every subsequent tenant-scoped query re-derives
+ * its rows from that bound scope at the database layer.
+ */
+export async function storeTenantBySlug(slug: string): Promise<SessionPayload['tenant'] | null> {
+  const rows = await prisma.$queryRaw<{ payload: SessionPayload['tenant'] | null }[]>`
+    SELECT sanad_tenant_public_by_slug(${slug}::text) AS payload`;
+  const tenant = rows[0]?.payload ?? null;
+  if (!tenant) return null;
+  bindScope(tenant.id, null);
+  return tenant;
 }
 
 /** Page-level gate for the Admin Control Center (server components). */

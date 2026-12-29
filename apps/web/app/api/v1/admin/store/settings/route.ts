@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, parseBody, handleApiError } from '@/lib/api/http';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -9,7 +9,7 @@ import { getStoreSettings } from '@/lib/commerce/appearance';
 // Store Settings (Admin → Store → Store Settings). PAYMENTS=OFF is a governance
 // switch: this endpoint may report it but flipping it ON requires the separate
 // payments authorization — the API refuses to enable gateways.
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('store.read');
     const settings = await getStoreSettings('snad-demo');
@@ -32,7 +32,7 @@ const schema = z.object({
   })).optional(),
 }).refine((d) => d.paymentMethods == null || d.paymentMethods.every((m) => m.kind === 'GATEWAY' ? m.status === 'NOT_CONNECTED' || m.status === 'DISABLED' : true), 'GATEWAYS_REMAIN_OFFLINE');
 
-export async function PUT(req: NextRequest) {
+async function PUT_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.read');
     // settings.manage governs mutation of the store configuration
@@ -58,4 +58,12 @@ export async function PUT(req: NextRequest) {
     await audit({ tenantId: admin.tenantId, userId: admin.id, action: 'UPDATE', entity: 'StoreSettings', entityId: 'store.settings', meta: { oldValue: oldSettings, newValue: merged, paymentsModeLocked: 'OFF' }, ip: clientIp(req) });
     return ok(await getStoreSettings('snad-demo'));
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PUT(...args: Parameters<typeof PUT_impl>) {
+  return withRequestScope(() => PUT_impl(...args));
 }

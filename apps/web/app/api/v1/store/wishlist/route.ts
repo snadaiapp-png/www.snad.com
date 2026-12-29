@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
+import { storeTenantBySlug } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { getCartKey } from '@/lib/store/cart';
 import { resolveProductPrice } from '@/lib/commerce/pricing-engine';
@@ -27,10 +28,10 @@ async function wishlistView(cartKey: string, tenantId: string) {
   return { items: out };
 }
 
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const slug = new URL(req.url).searchParams.get('slug') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     return ok(await wishlistView(cartKey, tenant.id));
@@ -39,11 +40,11 @@ export async function GET(req: NextRequest) {
 
 const schema = z.object({ slug: z.string().min(1), productId: z.string().min(1) });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const parsed = await parseBody(req, schema);
     if ('response' in parsed) return parsed.response;
-    const tenant = await prisma.tenant.findUnique({ where: { slug: parsed.data.slug } });
+    const tenant = await storeTenantBySlug(parsed.data.slug);
     if (!tenant || tenant.status !== 'ACTIVE') return fail(404, 'STORE_NOT_AVAILABLE');
     const product = await prisma.product.findFirst({ where: { id: parsed.data.productId, tenantId: tenant.id, status: 'ACTIVE' } });
     if (!product) return fail(404, 'PRODUCT_NOT_FOUND');
@@ -59,15 +60,27 @@ export async function POST(req: NextRequest) {
   } catch (e) { return handleApiError(e); }
 }
 
-export async function DELETE(req: NextRequest) {
+async function DELETE_impl(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const slug = url.searchParams.get('slug') ?? '';
     const productId = url.searchParams.get('productId') ?? '';
-    const tenant = await prisma.tenant.findUnique({ where: { slug } });
+    const tenant = await storeTenantBySlug(slug);
     if (!tenant) return fail(404, 'STORE_NOT_AVAILABLE');
     const cartKey = await getCartKey(slug);
     await prisma.wishlistItem.deleteMany({ where: { cartKey, productId } });
     return ok(await wishlistView(cartKey, tenant.id));
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

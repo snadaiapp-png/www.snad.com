@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
@@ -9,7 +9,7 @@ import { attemptPublish } from '@/lib/social';
 type Ctx = { params: Promise<{ id: string }> };
 
 // Publish attempt (honest result) or delete a draft/failed post.
-export async function POST(req: NextRequest, ctx: Ctx) {
+async function POST_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requirePermission('social.manage');
     const { id } = await ctx.params;
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   }
 }
 
-export async function DELETE(req: NextRequest, ctx: Ctx) {
+async function DELETE_impl(req: NextRequest, ctx: Ctx) {
   try {
     const user = await requirePermission('social.manage');
     const { id } = await ctx.params;
@@ -38,4 +38,12 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
 }

@@ -1,11 +1,11 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, parseBody, handleApiError } from '@/lib/api/http';
 
-export async function GET() {
+async function GET_impl() {
   try {
     const user = await requireTenantUser('settings.view');
     const tenant = await prisma.tenant.findUnique({ where: { id: user.tenantId! } });
@@ -30,7 +30,7 @@ const patchSchema = z.object({
   storeNameEn: z.string().min(2).max(120).optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requireTenantUser('settings.manage');
     const tenantId = user.tenantId!;
@@ -54,4 +54,12 @@ export async function PATCH(req: NextRequest) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

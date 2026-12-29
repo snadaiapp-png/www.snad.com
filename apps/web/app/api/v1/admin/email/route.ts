@@ -1,11 +1,11 @@
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission } from '@/lib/auth/session';
 import { ok, handleApiError } from '@/lib/api/http';
 import { smtpConfigured, supportEmail, verifySmtp } from '@/lib/mail';
 import { getSettingsGroup } from '@/lib/site-settings';
 
 // Admin → Integrations → Email. Secrets NEVER returned — only display config + honest status.
-export async function GET() {
+async function GET_impl() {
   try {
     await requirePermission('email.view');
     const [display, lastSends, errorCount] = await Promise.all([
@@ -35,4 +35,8 @@ export async function GET() {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

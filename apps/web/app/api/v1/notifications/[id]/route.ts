@@ -1,11 +1,11 @@
 import { NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireTenantUser } from '@/lib/auth/session';
 import { ok, fail, handleApiError } from '@/lib/api/http';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function PATCH(_req: NextRequest, ctx: Ctx) {
+async function PATCH_impl(_req: NextRequest, ctx: Ctx) {
   try {
     const user = await requireTenantUser('notifications.view');
     const { id } = await ctx.params;
@@ -16,4 +16,8 @@ export async function PATCH(_req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

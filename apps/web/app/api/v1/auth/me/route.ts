@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requireUser, requirePermission } from '@/lib/auth/session';
 import { hashPassword, verifyPassword } from '@/lib/security/passwords';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { permissionsFor } from '@/lib/security/permissions';
 
-export async function GET() {
+async function GET_impl() {
   try {
     const user = await requireUser();
     return ok({
@@ -27,29 +27,48 @@ const patchSchema = z.object({
   newPassword: z.string().min(8).max(100).optional(),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('profile.manage');
     const parsed = await parseBody(req, patchSchema);
     if ('response' in parsed) return parsed.response;
     const { name, phone, locale, currentPassword, newPassword } = parsed.data;
 
+    // RLS-01: the SELECT grant on "User" excludes passwordHash — self password
+    // verification uses the SECURITY DEFINER hash accessor.
     const dbUser = await prisma.user.findUnique({ where: { id: user.id } });
     if (!dbUser) return fail(404, 'USER_NOT_FOUND');
+
+    if (newPassword) {
+      if (!currentPassword) return fail(400, 'WRONG_PASSWORD');
+      const hashRows = await prisma.$queryRaw<{ payload: string | null }[]>`
+        SELECT sanad_auth_self_hash(${user.id}::text) AS payload`;
+      const storedHash = hashRows[0]?.payload ?? null;
+      if (!storedHash || !verifyPassword(currentPassword, storedHash)) {
+        return fail(400, 'WRONG_PASSWORD');
+      }
+      await prisma.$queryRaw<{ updated: boolean }[]>`
+        SELECT sanad_auth_change_password(${user.id}::text, ${hashPassword(newPassword)}::text) AS updated`;
+    }
 
     const data: Record<string, unknown> = {};
     if (name) data.name = name;
     if (phone !== undefined) data.phone = phone;
     if (locale) data.locale = locale;
-    if (newPassword) {
-      if (!currentPassword || !verifyPassword(currentPassword, dbUser.passwordHash)) {
-        return fail(400, 'WRONG_PASSWORD');
-      }
-      data.passwordHash = hashPassword(newPassword);
+    if (Object.keys(data).length > 0) {
+      await prisma.user.update({ where: { id: user.id }, data });
     }
-    const updated = await prisma.user.update({ where: { id: user.id }, data });
-    return ok({ id: updated.id, name: updated.name, locale: updated.locale });
+    const fresh = await prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true, locale: true } });
+    return ok({ id: fresh?.id ?? user.id, name: fresh?.name ?? name, locale: fresh?.locale ?? locale });
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
 }

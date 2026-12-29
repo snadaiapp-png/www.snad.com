@@ -1,10 +1,10 @@
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission } from '@/lib/auth/session';
 import { ok, handleApiError } from '@/lib/api/http';
 import { smtpConfigured } from '@/lib/mail';
 
 // Admin Control Center dashboard — cross-tenant metadata ONLY.
-export async function GET() {
+async function GET_impl() {
   try {
     const admin = await requirePermission('dashboard.view');
     const isSuper = admin.role === 'PLATFORM_ADMIN';
@@ -45,4 +45,8 @@ export async function GET() {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
 }

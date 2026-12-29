@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
 import { audit } from '@/lib/audit';
@@ -13,7 +13,7 @@ const createSchema = z.object({
   titleEn: z.string().max(200).optional(),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('content.manage');
     const parsed = await parseBody(req, createSchema);
@@ -45,4 +45,8 @@ function sectionSkeleton(type: string): Record<string, unknown> {
     case 'cta': return { ctaLabel: '', ctaHref: '' };
     default: return {};
   }
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

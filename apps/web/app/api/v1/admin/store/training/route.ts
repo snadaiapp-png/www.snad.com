@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { crudList, crudCreate, crudUpdate, crudDelete } from '@/lib/commerce/crud-factory';
+import { withRequestScope } from '@/lib/db';
 
 // Training options (Admin → Store → Training) — global + per-product.
 const schema = z.object({
@@ -18,7 +19,7 @@ const schema = z.object({
   position: z.number().int().optional(),
 });
 
-export const GET = crudList({
+const GET_impl = crudList({
   model: 'trainingOption', entity: 'TrainingOption',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -26,7 +27,7 @@ export const GET = crudList({
   include: { product: { select: { id: true, nameAr: true, nameEn: true, sku: true } } },
 });
 
-export const POST = crudCreate({
+const POST_impl = crudCreate({
   model: 'trainingOption', entity: 'TrainingOption',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -34,7 +35,7 @@ export const POST = crudCreate({
   beforeCreate: (d) => ({ ...d, tenantId: d.tenantId, productId: d.productId || null }),
 });
 
-export const PATCH = crudUpdate({
+const PATCH_impl = crudUpdate({
   model: 'trainingOption', entity: 'TrainingOption',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
@@ -42,8 +43,27 @@ export const PATCH = crudUpdate({
   auditFields: (d) => ({ name: d.nameAr, price: d.price, method: d.deliveryMethod, active: d.active }),
 });
 
-export const DELETE = crudDelete({
+const DELETE_impl = crudDelete({
   model: 'trainingOption', entity: 'TrainingOption',
   tenantField: 'tenantId',
   readPerm: 'store.read', writePerm: 'product.update',
 });
+
+// ORDER 16D — open the AsyncLocalStorage scope context BEFORE the first await
+// (see taxes/route.ts): tenant-scoped TrainingOption reads/writes are denied at
+// the DB layer when the request scope never reaches the client.
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function DELETE(...args: Parameters<typeof DELETE_impl>) {
+  return withRequestScope(() => DELETE_impl(...args));
+}

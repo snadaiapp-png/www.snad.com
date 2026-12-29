@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { requirePermission, clientIp } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
@@ -14,7 +14,7 @@ const patchSchema = z.object({
 });
 
 // Read / resolve / archive a message, or retry the email delivery (never fake).
-export async function PATCH(req: NextRequest, ctx: Ctx) {
+async function PATCH_impl(req: NextRequest, ctx: Ctx) {
   try {
     const admin = await requirePermission('contacts.manage');
     const { id } = await ctx.params;
@@ -58,7 +58,7 @@ const replySchema = z.object({
 });
 
 // Admin reply — sent from the admin mailbox identity to the message author.
-export async function POST(req: NextRequest, ctx: Ctx) {
+async function POST_impl(req: NextRequest, ctx: Ctx) {
   try {
     const admin = await requirePermission('contacts.manage');
     const { id } = await ctx.params;
@@ -81,4 +81,12 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return handleApiError(e);
   }
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { prisma } from '@/lib/db';
+import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError, paginationParams } from '@/lib/api/http';
 import { requirePermission, clientIp, resolveStoreTenantId } from '@/lib/auth/session';
 import { audit } from '@/lib/audit';
@@ -9,7 +9,7 @@ import { buildQuoteItems, saveQuoteVersion, transitionQuote, sweepExpiredQuotes 
 import { nextDocNumberWith, recordAllocation } from '@/lib/numbering';
 
 // Quotations (Admin → Store → Quotations) + public quote requests inbox.
-export async function GET(req: NextRequest) {
+async function GET_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.read');
     const tenantId = await resolveStoreTenantId(user, new URL(req.url));
@@ -81,7 +81,7 @@ const patchSchema = z.object({
   action: z.enum(['transition', 'edit']).optional().default('edit'),
 });
 
-export async function PATCH(req: NextRequest) {
+async function PATCH_impl(req: NextRequest) {
   try {
     const user = await requirePermission('store.read');
     const parsed = await parseBody(req, patchSchema);
@@ -140,7 +140,7 @@ const createSchema = z.object({
   status: z.enum(['DRAFT', 'APPROVED']).optional().default('DRAFT'),
 });
 
-export async function POST(req: NextRequest) {
+async function POST_impl(req: NextRequest) {
   try {
     const user = await requirePermission('quote.create');
     const parsed = await parseBody(req, createSchema);
@@ -215,4 +215,16 @@ export async function POST(req: NextRequest) {
     await audit({ tenantId, userId: user.id, action: 'CREATE', entity: 'Quotation', entityId: claimed.quote.id, meta: { quoteNo: claimed.quoteNo, fromRequest: request.requestId, numbering: 'ledger-allocator' }, ip: clientIp(req) });
     return ok(claimed.quote, 201);
   } catch (e) { return handleApiError(e); }
+}
+
+export function GET(...args: Parameters<typeof GET_impl>) {
+  return withRequestScope(() => GET_impl(...args));
+}
+
+export function PATCH(...args: Parameters<typeof PATCH_impl>) {
+  return withRequestScope(() => PATCH_impl(...args));
+}
+
+export function POST(...args: Parameters<typeof POST_impl>) {
+  return withRequestScope(() => POST_impl(...args));
 }
