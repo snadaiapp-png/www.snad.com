@@ -1,5 +1,6 @@
 // SNAD — Development seed. Dev/test data only. No production, no real payments.
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { scryptSync, randomBytes, randomUUID } from 'node:crypto';
 
 // ORDER 16D: data seeding runs as the restricted synthetic seeder identity
@@ -7,7 +8,7 @@ import { scryptSync, randomBytes, randomUUID } from 'node:crypto';
 // the RF-2 ledger backfill stays a Test-Administration operation (ADR D7)
 // and runs on SANAD_BACKFILL_DATABASE_URL when provided.
 const prisma = new PrismaClient({
-  datasources: { db: { url: process.env.SANAD_SEED_DATABASE_URL ?? process.env.DATABASE_URL } },
+  adapter: new PrismaPg({ connectionString: process.env.SANAD_SEED_DATABASE_URL ?? process.env.DATABASE_URL, max: 8 }),
 });
 const hash = (pw) => {
   const salt = randomBytes(16).toString('hex');
@@ -597,7 +598,7 @@ async function main() {
   // Test-Administration identity (ADR D7) — backfill EXECUTE is not granted
   // to the application or seeder identities.
   const backfillClient = new PrismaClient({
-    datasources: { db: { url: process.env.SANAD_BACKFILL_DATABASE_URL ?? process.env.DATABASE_URL } },
+    adapter: new PrismaPg({ connectionString: process.env.SANAD_BACKFILL_DATABASE_URL ?? process.env.DATABASE_URL, max: 4 }),
   });
   const backfill = await backfillClient.$queryRaw`SELECT rf2_backfill_scopes() AS report`;
   await backfillClient.$disconnect();

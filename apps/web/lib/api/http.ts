@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ZodType, ZodTypeDef } from 'zod';
+import { ZodType, z } from 'zod';
 import { AuthError } from '@/lib/auth/session';
 import { NumberScopeUnverifiedError } from '@/lib/numbering';
 import { RestoreGateError } from '@/lib/dr/restore-gate';
@@ -12,7 +12,7 @@ export function fail(status: number, code: string, details?: unknown) {
   return NextResponse.json({ ok: false, error: { code, details: details ?? null } }, { status });
 }
 
-export async function parseBody<T>(req: Request, schema: ZodType<T, ZodTypeDef, unknown>): Promise<{ data: T } | { response: NextResponse }> {
+export async function parseBody<T>(req: Request, schema: ZodType<T, unknown>): Promise<{ data: T } | { response: NextResponse }> {
   let raw: unknown;
   try {
     raw = await req.json();
@@ -21,7 +21,9 @@ export async function parseBody<T>(req: Request, schema: ZodType<T, ZodTypeDef, 
   }
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
-    return { response: fail(422, 'VALIDATION_ERROR', parsed.error.flatten()) };
+    // zod 4: .flatten() is superseded by z.flattenError; the parseBody generic
+    // moves to the zod 4 ZodType<Output, Input> shape.
+    return { response: fail(422, 'VALIDATION_ERROR', z.flattenError(parsed.error)) };
   }
   return { data: parsed.data };
 }

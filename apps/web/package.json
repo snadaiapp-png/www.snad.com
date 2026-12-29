@@ -20,32 +20,40 @@
     "seed": "node prisma/seed.mjs"
   },
   "dependencies": {
-    "@prisma/client": "6.16.2",
+    "@prisma/client": "7.10.1",
     "next": "15.5.31",
     "nodemailer": "^10.6.8",
-    "prisma": "6.16.2",
+    "postcss": "8.5.35",
+    "prisma": "7.10.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "sharp": "^0.34.5",
-    "zod": "3.25.76"
+    "sharp": "0.35.6",
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.57.0",
-    "@types/node": "22.10.2",
+    "@prisma/adapter-pg": "7.10.1",
+    "@types/node": "22.19.4",
+    "@types/pg": "8.15.5",
     "@types/react": "19.1.0",
     "@types/react-dom": "19.1.0",
     "autoprefixer": "10.4.20",
     "eslint": "^8.57.1",
     "eslint-config-next": "^15.5.4",
     "pg": "8.23.1",
-    "postcss": "8.4.49",
     "tailwindcss": "3.4.17",
     "typescript": "5.7.2",
-    "vitest": "2.1.9"
+    "vitest": "5.1.2"
   },
   "allowScripts": {
     "@prisma/engines@6.16.2": true,
     "esbuild@0.21.5": true,
-    "sharp@0.34.5": true
+    "sharp@0.35.6": true
+  },
+  "overrides": {
+    "effect": "3.22.1",
+    "mysql2": "3.27.0",
+    "postcss": "8.5.35"
   }
 }
