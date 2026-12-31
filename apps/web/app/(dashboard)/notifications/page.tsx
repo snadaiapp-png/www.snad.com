@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import {useCallback, useEffect, useState, useRef} from 'react';
 import Link from 'next/link';
 import { useDict } from '@/components/providers/locale-context';
 import { apiFetch } from '@/lib/client/api';
@@ -23,10 +23,13 @@ export default function NotificationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setError(null);
     try {
-      setData(await apiFetch<ListResp>(`/api/v1/notifications?page=${page}&pageSize=15`));
+      const seqData = await apiFetch<ListResp>(`/api/v1/notifications?page=${page}&pageSize=15`);
+      if (loadSeq.current === seq) setData(seqData);
     } catch {
       setError(d.errors.network);
     }

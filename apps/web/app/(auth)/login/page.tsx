@@ -84,20 +84,27 @@ function LoginInner() {
               {busy ? d.common.loading : d.auth.submitLogin}
             </button>
           </form>
-          <p className="mt-5 text-center text-sm text-ink-700/70">
+          <p className="mt-5 text-center text-sm text-ink-700">
             {d.auth.noAccount} <Link href="/register" className="link">{d.auth.goToRegister}</Link>
           </p>
           {showDemoHelper ? (
           <div className="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4">
             <p className="text-xs font-black uppercase tracking-wide text-amber-700">{d.auth.demoCreds}</p>
             <table className="mt-2 w-full text-xs text-ink-700">
+              <thead>
+                <tr>
+                  <th scope="col" className="py-0.5 text-start">Email</th>
+                  <th scope="col" className="py-0.5 text-end">Password</th>
+                  <th scope="col" className="py-0.5 text-end"><span className="sr-only">{d.common.apply}</span></th>
+                </tr>
+              </thead>
               <tbody>
                 {DEMO_ACCOUNTS.map(([em, pw]) => (
                   <tr key={em}>
                     <td className="py-0.5 font-bold">{em}</td>
                     <td className="num py-0.5 pe-2 text-end font-mono">{pw}</td>
                     <td className="py-0.5 text-end">
-                      <button type="button" className="link" onClick={() => { setEmail(em); setPassword(pw); }}>{d.common.apply}</button>
+                      <button type="button" className="link min-h-6 px-2 py-0.5" onClick={() => { setEmail(em); setPassword(pw); }}>{d.common.apply}</button>
                     </td>
                   </tr>
                 ))}
@@ -106,7 +113,7 @@ function LoginInner() {
           </div>
           ) : null}
         </div>
-        <p className="tiny-note mt-4 text-center text-white/50">{d.landing.footerDemo}</p>
+        <p className="mt-4 text-center text-xs text-white/85">{d.landing.footerDemo}</p>
       </div>
     </div>
   );

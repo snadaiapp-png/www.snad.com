@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import {useCallback, useEffect, useState, useRef} from 'react';
 import { useDict } from '@/components/providers/locale-context';
 import { apiFetch, errCode } from '@/lib/client/api';
 import { useSessionMeta, hasPerm } from '@/lib/client/session';
@@ -40,13 +40,16 @@ export default function OrdersPage() {
   const [cItems, setCItems] = useState<{ productId: string; qty: number }[]>([{ productId: '', qty: 1 }]);
   const [cPayment, setCPayment] = useState<'COD' | 'BANK_TRANSFER'>('COD');
 
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setError(null);
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '10' });
       if (q) params.set('q', q);
       if (status) params.set('status', status);
-      setData(await apiFetch<ListResp>(`/api/v1/orders?${params}`));
+      const seqData = await apiFetch<ListResp>(`/api/v1/orders?${params}`);
+      if (loadSeq.current === seq) setData(seqData);
     } catch (e) {
       setError(errCode(e).startsWith('FORBIDDEN') ? d.errors['403'] : d.errors.network);
     }
