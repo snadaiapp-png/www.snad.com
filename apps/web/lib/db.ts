@@ -1,7 +1,8 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Pool as PgPool } from 'pg';
+import { Pool as PgPool } from 'pg';
+import { ScopeHandle, ScopePools, MAX_SCOPES } from './scope-pools';
 
 /**
  * ORDER 16D-R — credential-bound Prisma access (F-AUDIT-01; supersedes the
@@ -28,8 +29,8 @@ import type { Pool as PgPool } from 'pg';
  *      3. unscoped (SECURITY DEFINER calls + public-reference reads).
  *         Tenant-scoped tables are DENIED for the unscoped client — a
  *         forgotten scope fails loudly instead of leaking.
- *  - RLS-03: every pool is a bounded pg Pool (base max 8, scope/authenticator
- *    max 4, connect_timeout 5s) with a 30s statement_timeout mirroring the
+ *  - RLS-03: every pool is a bounded pg Pool (base max 8, scoped 12 x 2,
+ *    authenticator max 4, connect_timeout 5s) with a 30s statement_timeout mirroring the
  *    role-level ALTER ROLE guardrails. All pooled clients are
  *    disconnected on SIGTERM/SIGINT in the production runtime.
  */
@@ -37,33 +38,34 @@ import type { Pool as PgPool } from 'pg';
 // Prisma 7 driver adapters: every scope pool is its own bounded pg Pool whose
 // connection string carries the credential GUC (app.session_id / app.store_slug).
 const POOL_MAX_BASE = 8;
-const POOL_MAX_SCOPE = 4;
+
 const CONNECT_TIMEOUT_MS = 5000;
 const STATEMENT_TIMEOUT_MS = 30000; // mirrors ALTER ROLE sanad_app statement_timeout
 
-function adapterFor(extraOptions?: string, max = POOL_MAX_BASE): { adapter: PrismaPg; pool: PgPool } {
+function adapterFor(extraOptions?: string, key?: string): { adapter: PrismaPg; pool: PgPool } {
   const base = process.env.DATABASE_URL ?? 'postgresql://localhost:5432/postgres';
   const sep = base.includes('?') ? '&' : '?';
   let url = `${base}${sep}application_name=snad-web&connect_timeout=${CONNECT_TIMEOUT_MS / 1000}`;
   if (extraOptions) url += `&options=${extraOptions}`;
-  const pool = new (require('pg').Pool)({
+  const config = {
     connectionString: url,
-    max,
+    max: POOL_MAX_BASE,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     statement_timeout: STATEMENT_TIMEOUT_MS,
-  });
-  return { adapter: new PrismaPg(pool), pool: pool as PgPool };
+  };
+  const pool = key ? new ScopeHandle(scopePools, key, config) : new PgPool(config);
+  return { adapter: new PrismaPg(pool), pool };
 }
 
 /** Session-scope pool: the GUC carries the session CREDENTIAL, not a label. */
 function sessionAdapter(token: string) {
-  return adapterFor(`-c%20app.session_id%3D${encodeURIComponent(token)}`, POOL_MAX_SCOPE);
+  return adapterFor(`-c%20app.session_id%3D${encodeURIComponent(token)}`, `session:${token}`);
 }
 
 /** Storefront-scope pool: the GUC carries the slug, resolved DB-side. */
 function storeAdapter(slug: string) {
-  return adapterFor(`-c%20app.store_slug%3D${encodeURIComponent(slug)}`, POOL_MAX_SCOPE);
+  return adapterFor(`-c%20app.store_slug%3D${encodeURIComponent(slug)}`, `slug:${slug}`);
 }
 
 type ScopeContext = { session?: string; slug?: string; userId?: string | null };
@@ -75,18 +77,18 @@ const g = globalThis as unknown as {
   __sanadAuth?: PrismaClient;
   __sanadAuthPool?: PgPool;
   __sanadScopeCache?: Map<string, PrismaClient>;
-  __sanadScopePools?: Map<string, PgPool>;
+  __sanadScopePools?: ScopePools;
   __sanadScopeStorage?: AsyncLocalStorage<ScopeContext>;
 };
 
 if (!g.__sanadScopeStorage) g.__sanadScopeStorage = scopeStorage;
 const storage = g.__sanadScopeStorage;
 
-if (!g.__sanadScopePools) g.__sanadScopePools = new Map<string, PgPool>();
+if (!g.__sanadScopePools) g.__sanadScopePools = new ScopePools();
 const scopePools = g.__sanadScopePools;
 
 if (!g.__sanadBase) {
-  const { adapter, pool } = adapterFor(undefined, POOL_MAX_BASE);
+  const { adapter, pool } = adapterFor();
   g.__sanadBase = new PrismaClient({ adapter });
   g.__sanadBasePool = pool;
 }
@@ -97,29 +99,21 @@ const scopeCache: Map<string, PrismaClient> =
 g.__sanadScopeCache = scopeCache;
 
 function clientFor(ctx: { session?: string; slug?: string }): PrismaClient {
-  if (ctx.session) {
-    const key = `session:${ctx.session}`;
-    let c = scopeCache.get(key);
-    if (!c) {
-      const { adapter, pool } = sessionAdapter(ctx.session);
-      c = new PrismaClient({ adapter });
-      scopeCache.set(key, c);
-      scopePools.set(key, pool);
-    }
-    return c;
+  const key = ctx.session ? `session:${ctx.session}` : ctx.slug ? `slug:${ctx.slug}` : null;
+  if (!key) return base;
+  const cached = scopeCache.get(key);
+  if (cached) {
+    scopeCache.delete(key);
+    scopeCache.set(key, cached);
+    return cached;
   }
-  if (ctx.slug) {
-    const key = `slug:${ctx.slug}`;
-    let c = scopeCache.get(key);
-    if (!c) {
-      const { adapter, pool } = storeAdapter(ctx.slug);
-      c = new PrismaClient({ adapter });
-      scopeCache.set(key, c);
-      scopePools.set(key, pool);
-    }
-    return c;
-  }
-  return base;
+  const { adapter } = ctx.session ? sessionAdapter(ctx.session) : storeAdapter(ctx.slug!);
+  const client = new PrismaClient({ adapter });
+  // Evict only the reference. A caller can still hold a pending transaction
+  // or a lazy PrismaPromise. Physical connections live in ScopePools.
+  if (scopeCache.size >= MAX_SCOPES) scopeCache.delete(scopeCache.keys().next().value!);
+  scopeCache.set(key, client);
+  return client;
 }
 
 /**
@@ -231,10 +225,9 @@ export async function disposeAllClients(): Promise<void> {
   const pools: PgPool[] = [
     ...(g.__sanadBasePool ? [g.__sanadBasePool] : []),
     ...(g.__sanadAuthPool ? [g.__sanadAuthPool] : []),
-    ...scopePools.values(),
+
   ];
-  scopePools.clear();
-  await Promise.allSettled(pools.map((p) => p.end()));
+  await Promise.allSettled([scopePools.end(), ...pools.map((p) => p.end())]);
 }
 
 if (process.env.NODE_ENV === 'production' && !process.env.SANAD_DB_SCOPE) {
