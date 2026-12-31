@@ -251,8 +251,8 @@ jobs:
             IF has_function_privilege('sanad_app', 'rf2_backfill_scopes()', 'EXECUTE') THEN
               RAISE EXCEPTION 'CLOSURE-FAILED: rf2_backfill_scopes must stay Test-Administration-only';
             END IF;
-            # ORDER 17 §4 B2: the settlement tool is Test-Administration-only;
-            # the application can neither reach nor clear the settled state.
+            -- ORDER 17 §4 B2: the settlement tool is Test-Administration-only;
+            -- the application can neither reach nor clear the settled state.
             IF has_function_privilege('sanad_app', 'settle_doc_counter_scope(text, text, text)', 'EXECUTE') THEN
               RAISE EXCEPTION 'CLOSURE-FAILED: settle_doc_counter_scope must stay Test-Administration-only (ORDER 17)';
             END IF;
