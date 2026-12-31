@@ -419,5 +419,5 @@ jobs:
         run: |
           export DATABASE_URL="$APP_DATABASE_URL"
           export DIRECT_URL="$APP_DATABASE_URL"
-          npm run test:e2e -- --retries=0 --project=chromium-desktop
-          npm run test:e2e -- --retries=0 --project=chromium-mobile
+          # One shared server across both browser projects, including login bursts.
+          npm run test:e2e -- --retries=0 --workers=2

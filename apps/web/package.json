@@ -37,7 +37,7 @@
     "@playwright/test": "1.57.0",
     "@prisma/adapter-pg": "7.10.1",
     "@types/node": "22.19.4",
-    "@types/pg": "8.15.5",
+    "@types/pg": "8.23.1",
     "@types/react": "19.1.0",
     "@types/react-dom": "19.1.0",
     "autoprefixer": "10.4.20",
