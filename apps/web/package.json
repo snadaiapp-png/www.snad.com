@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
+    "test:order17": "node scripts/order17/tests/run-b8-b13.mjs",
+    "test:order17-transition": "node scripts/order17/tests/run-transition-proof.mjs",
     "db:push": "prisma db push",
     "db:seed": "node prisma/seed.mjs",
     "db:reset": "node prisma/reset.mjs",

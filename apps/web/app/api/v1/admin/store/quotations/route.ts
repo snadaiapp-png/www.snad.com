@@ -211,7 +211,8 @@ async function POST_impl(req: NextRequest) {
     }, { timeout: 30_000, maxWait: 10_000 });
     if (!claimed.ok) return fail(claimed.code === 'REQUEST_NOT_FOUND' ? 404 : 409, claimed.code);
     // committed: now raise the external monotonic restore-gate reference
-    recordAllocation('quote', tenantId, claimed.seq, claimed.quoteNo);
+    // (ORDER 17-R §07: awaited so a frozen serverless instance cannot skip it)
+    await recordAllocation('quote', tenantId, claimed.seq, claimed.quoteNo);
     await audit({ tenantId, userId: user.id, action: 'CREATE', entity: 'Quotation', entityId: claimed.quote.id, meta: { quoteNo: claimed.quoteNo, fromRequest: request.requestId, numbering: 'ledger-allocator' }, ip: clientIp(req) });
     return ok(claimed.quote, 201);
   } catch (e) { return handleApiError(e); }

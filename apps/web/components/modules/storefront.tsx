@@ -93,6 +93,9 @@ export default function StorefrontClient({ d, locale, slug, demoData }: { d: Dic
       const res = await apiFetch<Catalog & { storeClosed?: boolean }>(`/api/v1/store/catalog?${params}`);
       if (res.storeClosed) { setClosed(true); return; }
       setData(res);
+      // settings in the SAME round as the catalog so the currency select does
+      // not shift the header after content renders (CLS, ORDER 17-R2 §5)
+      apiFetch<StoreSettings>(`/api/v1/store/settings?slug=${slug}`).then(setSettings).catch(() => {});
       const cart = await apiFetch<{ items: unknown[] }>(`/api/v1/store/cart?slug=${slug}&currency=${currency}`);
       setCartCount(cart.items.length);
     } catch (e) {
@@ -101,9 +104,6 @@ export default function StorefrontClient({ d, locale, slug, demoData }: { d: Dic
   }, [d, slug, q, category, collection, sort, onlyOffers, maxPrice, availability, productType, page, currency]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    apiFetch<StoreSettings>(`/api/v1/store/settings?slug=${slug}`).then(setSettings).catch(() => {});
-  }, [slug]);
 
   // Search suggestions (debounced)
   useEffect(() => {
@@ -182,7 +182,20 @@ export default function StorefrontClient({ d, locale, slug, demoData }: { d: Dic
       </header>
 
       {!data ? (
-        <main className="mx-auto max-w-6xl px-4 py-10"><TableSkeleton rows={6} cols={4} /></main>
+        // ORDER 17-R2 §5: skeleton mirrors the final page structure (hero +
+        // banners + filters + 3x3 card grid with reserved aspect) so the
+        // catalog swap no longer reflows the page (CLS 0.309 -> ~0 target).
+        <main className="mx-auto max-w-6xl px-4 py-6" aria-busy="true" aria-live="polite">
+          <div className="h-44 rounded-2xl bg-ink-100" />
+          <div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="h-14 rounded-xl bg-ink-100" /><div className="h-14 rounded-xl bg-ink-100" /></div>
+          <div className="card mt-6 h-24 p-4" />
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => <div key={`f${i}`} className="h-10 rounded-xl bg-ink-100" />)}
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 12 }, (_, i) => <div key={`c${i}`} className="card overflow-hidden"><div className="aspect-[4/3] bg-ink-100" /><div className="space-y-2 p-4"><div className="h-4 w-3/4 rounded bg-ink-100" /><div className="h-3 w-1/2 rounded bg-ink-100" /></div></div>)}
+          </div>
+        </main>
       ) : (
         <main className="mx-auto max-w-6xl px-4 py-6">
           {/* Hero (appearance-driven §2) */}
@@ -287,7 +300,7 @@ export default function StorefrontClient({ d, locale, slug, demoData }: { d: Dic
                     </Link>
                     <div className="flex flex-1 flex-col p-4">
                       <Link href={`/store/${p.slug}`} className="font-extrabold leading-snug text-ink-900 hover:text-sanad-700">{rtl ? p.nameAr : p.nameEn}</Link>
-                      <p className="mt-1 flex-1 text-xs leading-relaxed text-ink-700/70 line-clamp-2">{rtl ? p.shortDescAr : p.shortDescEn}</p>
+                      <p className="mt-1 flex-1 text-xs leading-relaxed text-ink-700 line-clamp-2">{rtl ? p.shortDescAr : p.shortDescEn}</p>
                       {p.ratingAvg != null && p.ratingCount > 0 && (
                         <p className="tiny-note mt-1">★ {p.ratingAvg} ({p.ratingCount})</p>
                       )}

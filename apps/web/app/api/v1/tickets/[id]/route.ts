@@ -64,7 +64,7 @@ async function PATCH_impl(req: NextRequest, ctx: Ctx) {
     }
     if (action === 'assign') {
       if (!assigneeId) return fail(422, 'ASSIGNEE_REQUIRED');
-      const target = await prisma.user.findFirst({ where: { id: assigneeId, tenantId, status: 'ACTIVE' } });
+      const target = await prisma.user.findFirst({ where: { id: assigneeId, tenantId, status: 'ACTIVE' }, select: { id: true, name: true } });
       if (!target) return fail(404, 'ASSIGNEE_NOT_FOUND');
       data.assigneeId = assigneeId;
     }

@@ -52,7 +52,7 @@ async function POST_impl(req: NextRequest) {
     const parsed = await parseBody(req, createSchema);
     if ('response' in parsed) return parsed.response;
     const d = parsed.data;
-    const exists = await prisma.user.findUnique({ where: { email: d.email } });
+    const exists = await prisma.user.findUnique({ where: { email: d.email }, select: { id: true } });
     if (exists) return fail(409, 'EMAIL_TAKEN');
     // ORDER 16D: platform accounts are created through the SECURITY DEFINER
     // factory (role allowlist enforced at the database layer too).
@@ -91,7 +91,7 @@ async function PATCH_impl(req: NextRequest) {
     if ('response' in parsed) return parsed.response;
     const { id, action } = parsed.data;
     if (id === admin.id && action === 'suspend') return fail(409, 'CANNOT_MODIFY_SELF');
-    const target = await prisma.user.findUnique({ where: { id } });
+    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, tenantId: true, status: true, email: true } });
     if (!target) return fail(404, 'NOT_FOUND');
     if (target.tenantId) return fail(409, 'TENANT_USER_USE_TENANT_CONSOLE');
 
@@ -100,7 +100,7 @@ async function PATCH_impl(req: NextRequest) {
       await prisma.$queryRaw<{ revoked: number }[]>`
         SELECT sanad_auth_session_revoke_all(${id}::text) AS revoked`;
     } else {
-      await prisma.user.update({ where: { id }, data: { status: action === 'suspend' ? 'SUSPENDED' : 'ACTIVE' } });
+      await prisma.user.update({ where: { id }, data: { status: action === 'suspend' ? 'SUSPENDED' : 'ACTIVE' }, select: { id: true, status: true } });
     }
     await audit({
       userId: admin.id, action: 'STATUS_CHANGE', entity: 'User', entityId: id,

@@ -60,3 +60,19 @@ download/
 # --- ORDER 13 §8 union: remote-main-only ignore rules preserved below ---
 download/
 /scripts/
+
+# ===== ORDER 17-R: environment-snapshot artifacts must never re-enter =====
+/AuditLog/
+/work/
+/upload/
+
+# ===== ORDER 17-R2: disposable local battery artifacts (never commit) =====
+pg-proof-data/
+pg-proof-sock/
+pgdata/
+pg-fresh/
+evidence/
+apps/web/scripts/order17/.proof-stage/
+apps/web/scripts/order17/.stage-trans/
+apps/web/.sanad-dr/
+apps/web/test-results/

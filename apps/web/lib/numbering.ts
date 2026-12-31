@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db';
-import { evaluateRestoreGate, peekReference, recordAllocation, RestoreGateError } from '@/lib/dr/restore-gate';
+import { evaluateRestoreGate, loadReference, recordAllocation, RestoreGateError } from '@/lib/dr/restore-gate';
 import { Prisma } from '@prisma/client';
 
 // re-exported for API edges that need to raise the external reference after a
@@ -104,8 +104,9 @@ export async function nextDocNumberWith(client: RawClient, tenantId: string, cou
     // §4 fail-closed restore gate: refuse while the external reference proves
     // the database was rolled back. Reference is read BEFORE the DB HWM
     // (ordering contract on evaluateRestoreGate — no false positives under
-    // concurrency).
-    const refInfo = peekReference();
+    // concurrency). ORDER 17-R §07: the read goes through the pluggable store
+    // (file locally, dedicated never-restored reference DB on serverless).
+    const refInfo = await loadReference();
     const gate = await scopeGateRowWith(client, counter, tenantId);
     const verdict = evaluateRestoreGate(counter, tenantId, refInfo, gate?.out_hwm ?? null);
     if (!verdict.ok) throw new RestoreGateError(counter, tenantId, verdict.reason);
@@ -140,7 +141,9 @@ export async function nextDocNumberWith(client: RawClient, tenantId: string, cou
 
 export async function nextDocNumber(tenantId: string, counter: Counter): Promise<string> {
   const { number, seq } = await nextDocNumberWith(prisma, tenantId, counter);
-  recordAllocation(counter, tenantId, seq, number);
+  // ORDER 17-R §07: awaited — a frozen serverless instance must never skip
+  // the reference raise after the number has been handed out.
+  await recordAllocation(counter, tenantId, seq, number);
   return number;
 }
 
@@ -166,8 +169,9 @@ async function scopeGateRowWith(client: RawClient, kind: string, scope: string):
 export async function nextRequestSequence(year: number): Promise<number> {
   for (let attempt = 0; attempt < 3; attempt++) {
     // §4 fail-closed restore gate (SN-Q scopes are global year scopes);
-    // reference BEFORE database (ordering contract)
-    const refInfo = peekReference();
+    // reference BEFORE database (ordering contract); pluggable store per
+    // ORDER 17-R §07.
+    const refInfo = await loadReference();
     const gate = await scopeGateRowWith(prisma, 'quoteRequest', String(year));
     const verdict = evaluateRestoreGate('quoteRequest', String(year), refInfo, gate?.out_hwm ?? null);
     if (!verdict.ok) throw new RestoreGateError('quoteRequest', String(year), verdict.reason);
@@ -192,7 +196,7 @@ export async function nextRequestSequence(year: number): Promise<number> {
     // verify it matches the app-side convention before returning the sequence.
     const expected = `SN-Q-${year}-${String(r.out_seq).padStart(6, '0')}`;
     if (r.out_request_id !== expected) throw new Error('DOC_ALLOCATOR_FORMAT_MISMATCH');
-    recordAllocation('quoteRequest', String(year), r.out_seq, r.out_request_id);
+    await recordAllocation('quoteRequest', String(year), r.out_seq, r.out_request_id);
     return r.out_seq;
   }
   throw new Error('DOC_COUNTER_UNAVAILABLE');

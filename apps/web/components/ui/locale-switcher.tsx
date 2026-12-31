@@ -12,7 +12,7 @@ export default function LocaleSwitcherClient({ locale, className }: { locale?: '
     setTimeout(() => window.location.reload(), 50);
   }
   return (
-    <button onClick={switchLocale} className={className ?? 'chip'} aria-label="Switch language">
+    <button onClick={switchLocale} className={className ?? 'chip'} aria-label={`Switch language — ${locale === 'en' ? 'العربية' : 'English'}`}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden><path d="M12 21a9 9 0 110-18 9 9 0 010 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" stroke="currentColor" strokeWidth="1.4"/></svg>
       <span>{locale === 'en' ? 'العربية' : 'English'}</span>
     </button>

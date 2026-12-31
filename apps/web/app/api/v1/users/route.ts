@@ -45,14 +45,17 @@ async function POST_impl(req: NextRequest) {
     if ('response' in parsed) return parsed.response;
     const d = parsed.data;
 
-    const exists = await prisma.user.findUnique({ where: { email: d.email } });
+    const exists = await prisma.user.findUnique({ where: { email: d.email }, select: { id: true } });
     if (exists) return fail(409, 'EMAIL_TAKEN');
 
     const created = await prisma.user.create({
+      // explicit select: RETURNING * would demand SELECT on passwordHash (denied)
+
       data: {
         tenantId, name: d.name, email: d.email, passwordHash: hashPassword(d.password),
         role: d.role, phone: d.phone || null, status: 'ACTIVE',
       },
+      select: { id: true, name: true, email: true, role: true },
     });
     await audit({ tenantId, userId: user.id, action: 'CREATE', entity: 'User', entityId: created.id, meta: { email: d.email, role: d.role }, ip: clientIp(req) });
     return ok({ id: created.id, name: created.name, email: created.email, role: created.role }, 201);

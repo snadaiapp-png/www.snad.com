@@ -36,7 +36,7 @@ permissions:
 jobs:
   build-test:
     name: build-test (PostgreSQL 17)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -45,6 +45,18 @@ jobs:
           POSTGRES_DB: sanad_ci
         ports:
           - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      postgres17-harness:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: sanad_harness
+        ports:
+          - 55432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s
@@ -239,6 +251,11 @@ jobs:
             IF has_function_privilege('sanad_app', 'rf2_backfill_scopes()', 'EXECUTE') THEN
               RAISE EXCEPTION 'CLOSURE-FAILED: rf2_backfill_scopes must stay Test-Administration-only';
             END IF;
+            -- ORDER 17 §4 B2: the settlement tool is Test-Administration-only;
+            -- the application can neither reach nor clear the settled state.
+            IF has_function_privilege('sanad_app', 'settle_doc_counter_scope(text, text, text)', 'EXECUTE') THEN
+              RAISE EXCEPTION 'CLOSURE-FAILED: settle_doc_counter_scope must stay Test-Administration-only (ORDER 17)';
+            END IF;
             IF has_table_privilege('sanad_app', '"NumberLedger"', 'SELECT')
                OR has_table_privilege('sanad_app', '"NumberLedger"', 'INSERT')
                OR has_table_privilege('sanad_app', '"NumberLedger"', 'UPDATE')
@@ -300,8 +317,8 @@ jobs:
             SELECT count(*),
                    count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL)
               INTO applied, broken FROM public."_prisma_migrations";
-            IF applied <> 7 OR broken <> 0 THEN
-              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 7 applied, 0 broken — the 16D-R identity-plane migration is the 7th)', applied, broken;
+            IF applied <> 9 OR broken <> 0 THEN
+              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 9 applied, 0 broken — 7 historical, the ORDER 17 settlement-function migration is the 8th, the ORDER 17-R2 User.createdAt INSERT grant is the 9th)', applied, broken;
             END IF;
           END
           $migverify$;
@@ -341,12 +358,36 @@ jobs:
           # as sanad_seeder and declares SANAD_DB_SCOPE=session:<token>.
           APP_DATABASE_URL: postgresql://sanad_app:sanad-ci-synthetic-app@localhost:5432/sanad_ci?schema=public
           SANAD_SEED_DATABASE_URL: postgresql://sanad_seeder:sanad-ci-synthetic-seeder@localhost:5432/sanad_ci?schema=public
+          # ORDER 17-R §3: authenticator plane separated from the app plane —
+          # the DR-reference-store unit tests and any auth-plane touchpoint
+          # get their own restricted identity, never the admin one.
+          SANAD_AUTH_DATABASE_URL: postgresql://sanad_authenticator:sanad-ci-synthetic-authenticator@localhost:5432/sanad_ci?schema=public
+          # ORDER 17-R §7: the DR reference store unit tests run against the
+          # disposable CI admin URL (the production reference database is a
+          # separate never-restored database — see SANAD-ORDER17-R-SERVERLESS-REPORT.md).
+          SANAD_DR_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sanad_ci
           PAYMENTS_MODE: 'OFF'
           SANAD_SEED_DEMO: '1'
         run: |
           export DATABASE_URL="$APP_DATABASE_URL"
           export DIRECT_URL="$APP_DATABASE_URL"
           npm run test:unit
+
+      # ORDER 17-R §3: the ORDER 17 settlement harness (B1–B13, 115 checks) is
+      # MANDATORY in CI. It runs against the DEDICATED harness PostgreSQL 17
+      # service container (55432, trust auth) — fully separated from the
+      # unit/E2E environment (5432) to prevent data pollution.
+      - name: ORDER 17 settlement harness (B1–B13, 115 checks)
+        env:
+          SANAD_TEST_PGPORT: '55432'
+          PAYMENTS_MODE: 'OFF'
+        run: npm run test:order17
+
+      - name: ORDER 17 transition proof (2→8 migrations, no migrate resolve)
+        env:
+          SANAD_TEST_PGPORT: '55432'
+          PAYMENTS_MODE: 'OFF'
+        run: npm run test:order17-transition
 
       - name: Production build (prerender as restricted sanad_app identity)
         env:
@@ -360,3 +401,23 @@ jobs:
           export DATABASE_URL="$APP_DATABASE_URL"
           export DIRECT_URL="$APP_DATABASE_URL"
           npm run build
+
+      # ORDER 17-R §3: E2E (64 checks: 32 desktop + 32 mobile) is MANDATORY in
+      # CI. retries=0 — a first-run failure is never hidden by a retry. The
+      # server runs as the restricted app identity; the authenticator plane gets
+      # its own separated identity (SANAD_AUTH_DATABASE_URL).
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E tests (64 checks, desktop + mobile, no-retry)
+        env:
+          APP_DATABASE_URL: postgresql://sanad_app:sanad-ci-synthetic-app@localhost:5432/sanad_ci?schema=public
+          SANAD_AUTH_DATABASE_URL: postgresql://sanad_authenticator:sanad-ci-synthetic-authenticator@localhost:5432/sanad_ci?schema=public
+          SANAD_DB_SCOPE: 'slug:snad-demo'
+          PAYMENTS_MODE: 'OFF'
+          PORT: '3000'
+        run: |
+          export DATABASE_URL="$APP_DATABASE_URL"
+          export DIRECT_URL="$APP_DATABASE_URL"
+          npm run test:e2e -- --retries=0 --project=chromium-desktop
+          npm run test:e2e -- --retries=0 --project=chromium-mobile

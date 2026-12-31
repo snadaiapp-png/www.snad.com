@@ -137,7 +137,7 @@ export default async function LandingPage() {
                 {[['+34%', rtl ? 'الطلبات' : 'Orders'], ['98%', rtl ? 'الرضا' : 'CSAT'], ['15m', rtl ? 'زمن الرد' : 'Response']].map(([v, l]) => (
                   <div key={l} className="rounded-lg bg-ink-50 py-2.5">
                     <p className="num text-lg font-black text-sanad-700">{v}</p>
-                    <p className="text-[10px] font-bold text-ink-700/60">{l}</p>
+                    <p className="text-[10px] font-bold text-ink-700">{l}</p>
                   </div>
                 ))}
               </div>
@@ -163,18 +163,18 @@ export default async function LandingPage() {
       {/* 7-stage flow */}
       <section id="flow" className="mx-auto max-w-6xl px-4 py-16">
         <h2 className="text-center text-3xl font-black text-ink-900">{d.landing.flowTitle}</h2>
-        <p className="mx-auto mt-3 max-w-2xl text-center text-sm text-ink-700/70">{d.landing.flowSub}</p>
+        <p className="mx-auto mt-3 max-w-2xl text-center text-sm text-ink-700">{d.landing.flowSub}</p>
         <ol className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {FLOW.map((f, i) => (
             <li key={f} className="card-p relative">
               <span className="num absolute -top-3 end-4 flex h-8 w-8 items-center justify-center rounded-full bg-gold-500 text-sm font-black text-white" aria-hidden>{i + 1}</span>
               <h3 className="font-extrabold text-ink-900">{(d.landing as unknown as Record<string, string>)[f]}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-ink-700/70">{(d.landing as unknown as Record<string, string>)[f + 'd']}</p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-700">{(d.landing as unknown as Record<string, string>)[f + 'd']}</p>
             </li>
           ))}
           <li className="flex flex-col items-start justify-center rounded-xl border-2 border-dashed border-sanad-300 bg-sanad-50/50 p-5">
             <p className="text-sm font-black text-sanad-700">{rtl ? 'دورة مغلقة تعيد نفسها' : 'A closed loop that repeats'}</p>
-            <p className="mt-1 text-xs text-ink-700/70">{rtl ? 'كل عميل محتفظ به يعود للاستقطاب بإحالات ومراجعات.' : 'Every retained customer feeds acquisition back with referrals.'}</p>
+            <p className="mt-1 text-xs text-ink-700">{rtl ? 'كل عميل محتفظ به يعود للاستقطاب بإحالات ومراجعات.' : 'Every retained customer feeds acquisition back with referrals.'}</p>
           </li>
         </ol>
       </section>
@@ -183,7 +183,7 @@ export default async function LandingPage() {
       <section id="modules" className="bg-white py-16">
         <div className="mx-auto max-w-6xl px-4">
           <h2 className="text-center text-3xl font-black text-ink-900">{d.landing.featuresTitle}</h2>
-          <p className="mx-auto mt-3 max-w-xl text-center text-sm text-ink-700/70">{d.landing.featuresSub}</p>
+          <p className="mx-auto mt-3 max-w-xl text-center text-sm text-ink-700">{d.landing.featuresSub}</p>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {MODULES.map((m) => (
               <div key={m.k} className="card-p flex items-start gap-3">
@@ -192,7 +192,7 @@ export default async function LandingPage() {
                 </span>
                 <div>
                   <h3 className="font-extrabold text-ink-900">{(d.landing as unknown as Record<string, string>)[`flow${MODULES.indexOf(m) + 1}`]}</h3>
-                  <p className="mt-1 text-sm text-ink-700/70">{(d.landing as unknown as Record<string, string>)[`flow${MODULES.indexOf(m) + 1}d`]}</p>
+                  <p className="mt-1 text-sm text-ink-700">{(d.landing as unknown as Record<string, string>)[`flow${MODULES.indexOf(m) + 1}d`]}</p>
                 </div>
               </div>
             ))}
@@ -203,7 +203,7 @@ export default async function LandingPage() {
       {/* Why SNAD */}
       <section className="mx-auto max-w-6xl px-4 py-16">
         <h2 className="text-center text-3xl font-black text-ink-900">{d.landing.whyTitle}</h2>
-        <p className="mx-auto mt-3 max-w-xl text-center text-sm text-ink-700/70">{d.landing.whySub}</p>
+        <p className="mx-auto mt-3 max-w-xl text-center text-sm text-ink-700">{d.landing.whySub}</p>
         <div className="mt-10 grid gap-4 md:grid-cols-2">
           {WHY.map((w) => (
             <div key={w} className="card-p">
@@ -211,7 +211,7 @@ export default async function LandingPage() {
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden className="text-gold-500"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z" stroke="currentColor" strokeWidth="1.6"/><path d="M9 12l2 2 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
                 {(d.landing as unknown as Record<string, string>)[w]}
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-ink-700/70">{(d.landing as unknown as Record<string, string>)[w + 'd']}</p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-700">{(d.landing as unknown as Record<string, string>)[w + 'd']}</p>
             </div>
           ))}
         </div>
@@ -248,7 +248,7 @@ export default async function LandingPage() {
         <div className="mx-auto grid max-w-6xl gap-8 px-4 md:grid-cols-5">
           <div className="md:col-span-2">
             <h2 className="text-3xl font-black text-ink-900">{d.landing.contactTitle}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-ink-700/70">{d.landing.contactSub}</p>
+            <p className="mt-3 text-sm leading-relaxed text-ink-700">{d.landing.contactSub}</p>
             <a
               href={`mailto:${contact.email}`}
               className="mt-5 inline-flex items-center gap-2 rounded-xl border border-sanad-200 bg-sanad-50 px-4 py-3 text-sm font-black text-sanad-700 hover:bg-sanad-100"
@@ -258,8 +258,8 @@ export default async function LandingPage() {
               {contact.email}
             </a>
             {contact.phone ? <p className="mt-3 text-sm font-bold text-ink-700" dir="ltr">{contact.phone}</p> : null}
-            {contact.address ? <p className="mt-1 text-sm text-ink-700/70">{contact.address}</p> : null}
-            {contact.workingHours ? <p className="mt-1 text-xs text-ink-700/60">{contact.workingHours}</p> : null}
+            {contact.address ? <p className="mt-1 text-sm text-ink-700">{contact.address}</p> : null}
+            {contact.workingHours ? <p className="mt-1 text-xs text-ink-700">{contact.workingHours}</p> : null}
             <p className="tiny-note mt-3">{d.common.paymentsOff} · {d.common.govHold}</p>
           </div>
           <div className="md:col-span-3">
@@ -271,7 +271,7 @@ export default async function LandingPage() {
       {/* CTA */}
       <section className="mx-auto max-w-6xl px-4 py-16 text-center">
         <h2 className="text-3xl font-black text-ink-900">{d.landing.ctaTitle}</h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm text-ink-700/70">{d.landing.ctaSub}</p>
+        <p className="mx-auto mt-3 max-w-xl text-sm text-ink-700">{d.landing.ctaSub}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link href="/register" className="btn-primary btn-lg">{d.auth.goToRegister}</Link>
           <Link href="/store" className="btn-ghost btn-lg">{d.nav.store}</Link>

@@ -34,9 +34,14 @@ async function PATCH_impl(req: NextRequest) {
     if ('response' in parsed) return parsed.response;
     const { name, phone, locale, currentPassword, newPassword } = parsed.data;
 
-    // RLS-01: the SELECT grant on "User" excludes passwordHash — self password
+    // RLS-01: the SELECT grant on "User" excludes passwordHash — every read
+    // must name its columns explicitly (SELECT * is denied by the column-level
+    // grant and surfaced as a 500 before ORDER 17-R2 §4 fixed it). Self password
     // verification uses the SECURITY DEFINER hash accessor.
-    const dbUser = await prisma.user.findUnique({ where: { id: user.id } });
+    const dbUser = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, name: true, phone: true, locale: true, status: true },
+    });
     if (!dbUser) return fail(404, 'USER_NOT_FOUND');
 
     if (newPassword) {
@@ -56,7 +61,7 @@ async function PATCH_impl(req: NextRequest) {
     if (phone !== undefined) data.phone = phone;
     if (locale) data.locale = locale;
     if (Object.keys(data).length > 0) {
-      await prisma.user.update({ where: { id: user.id }, data });
+      await prisma.user.update({ where: { id: user.id }, data, select: { id: true, name: true, locale: true } });
     }
     const fresh = await prisma.user.findUnique({ where: { id: user.id }, select: { id: true, name: true, locale: true } });
     return ok({ id: fresh?.id ?? user.id, name: fresh?.name ?? name, locale: fresh?.locale ?? locale });

@@ -37,6 +37,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* V4.1 §3 — Cairo is SELF-HOSTED (public/fonts/cairo, variable woff2,
             weights 400–900) with @font-face in globals.css. No Google Fonts CDN:
             the site renders fully offline / behind firewalls. */}
+        {/* ORDER 17-R2 §5 — static head description: the async root layout
+            streams its dynamic metadata after </head> (Next 15 boundary), so a
+            literal head tag guarantees every crawler/audit sees a description. */}
+        <meta name="description" content="SNAD — سند: منصة التجارة الذكية (استقطاب، فهم احتياج، توصية، فرص بيعية، إتمام البيع، دعم، احتفاظ) مع متجر إلكتروني وعروض أسعار وفواتير وتذاكر. Intelligent commerce platform." />
       </head>
       <body>
         <LocaleProvider locale={locale}>{children}</LocaleProvider>

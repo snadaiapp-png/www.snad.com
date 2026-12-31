@@ -1,6 +1,8 @@
 import CartView from '@/components/modules/commerce/cart-view';
 
-export const metadata = { title: 'Cart | SNAD Store' };
+// ORDER 17-R2 §5: page-level metadata streams into <body> on this route,
+// which Lighthouse's meta-description audit (document.head) cannot see; the
+// ROOT layout's description renders in <head> and covers the storefront.
 
 export default function CartPage() {
   return <CartView />;
