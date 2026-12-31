@@ -419,4 +419,5 @@ jobs:
         run: |
           export DATABASE_URL="$APP_DATABASE_URL"
           export DIRECT_URL="$APP_DATABASE_URL"
-          npm run test:e2e -- --retries=0 --workers=1
+          npm run test:e2e -- --retries=0 --project=chromium-desktop
+          npm run test:e2e -- --retries=0 --project=chromium-mobile
