@@ -53,7 +53,7 @@ export default async function LandingPage() {
     getPublishedPlans(),
     prisma.socialLink.findMany({ where: { enabled: true }, orderBy: { position: 'asc' } }),
   ]);
-  const plans = plansResult.plans;
+  const plans = plansResult.source === 'DB' ? plansResult.plans : [];
 
   const orgNameAr = settings['contact.companyName'] || 'سند';
   const orgNameEn = 'SNAD';
@@ -222,6 +222,7 @@ export default async function LandingPage() {
         <div className="mx-auto max-w-6xl px-4">
           <h2 className="text-center text-3xl font-black">{d.landing.pricingTitle}</h2>
           <p className="mx-auto mt-3 max-w-xl text-center text-sm text-white/70">{d.landing.pricingSub}</p>
+          {!plans.length && <p className="mt-5 text-center"><Link className="underline" href="/contact">{rtl ? 'اطلب عرض سعر' : 'Request pricing'}</Link></p>}
           <div className="mt-10 grid gap-5 md:grid-cols-3">
             {plans.map((p) => (
               <div key={p.key} className={`rounded-2xl border p-6 ${p.featured ? 'border-gold-500 bg-white/10 shadow-2xl' : 'border-white/15 bg-white/5'}`}>
@@ -280,6 +281,18 @@ export default async function LandingPage() {
 
       </main>
 
+      <nav aria-label={rtl ? 'دليل سند' : 'SNAD guide'} className="mx-auto flex max-w-6xl flex-wrap justify-center gap-x-6 px-4 pb-8">
+        {[
+          ['/pricing', 'الباقات والأسعار', 'Plans and pricing'],
+          ['/solutions', 'الحلول حسب النشاط', 'Industry solutions'],
+          ['/ai-employees', 'الموظفون الرقميون', 'AI assistants'],
+          ['/max-deals', 'العروض القصوى', 'MAX Deals'],
+          ['/faq', 'الأسئلة الشائعة', 'FAQ'],
+          ['/contact', 'تواصل معنا', 'Contact us'],
+        ].map(([href, ar, en]) => (
+          <Link key={href} href={href} className="py-3 font-bold text-sanad-700 hover:underline">{rtl ? ar : en}</Link>
+        ))}
+      </nav>
       <footer className="border-t border-ink-100 bg-white py-8">
         <div className="mx-auto max-w-6xl px-4 text-center">
           <div className="flex justify-center"><BrandLogo height={44} src={branding['branding.logo.main']} /></div>

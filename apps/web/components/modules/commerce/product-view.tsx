@@ -73,6 +73,24 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
   useEffect(() => { load(); }, [load]);
 
   const p = data?.product;
+  const canQuote = Boolean(p) && data?.rfqEnabled !== false;
+  useEffect(() => {
+    if (!canQuote) {
+      setQuoteOpen(false);
+      return;
+    }
+    const syncQuote = () => setQuoteOpen(window.location.hash === '#quote');
+    syncQuote();
+    window.addEventListener('hashchange', syncQuote);
+    return () => window.removeEventListener('hashchange', syncQuote);
+  }, [canQuote, productSlug]);
+
+  function closeQuote() {
+    setQuoteOpen(false);
+    if (window.location.hash === '#quote') {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    }
+  }
   const f = (v: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(v);
   const symbol = 'ر.س';
 
@@ -263,7 +281,7 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
                 </div>
                 {data.paymentsMode === 'OFF' && (
                   <p className="tiny-note mt-2 rounded-lg bg-amber-50 px-2 py-1 font-bold text-amber-700">
-                    {rtl ? 'المدفوعات الإلكترونية معطلة (PAYMENTS=OFF) — أكمل الشراء عبر عرض سعر/تحويل بنكي/دفع عند الاستلام.' : 'Online payments are OFF — complete via quote, bank transfer, or COD.'}
+                    {rtl ? 'الدفع الإلكتروني غير متاح حاليًا. لا ترسل أي بيانات دفع.' : 'Online payments are currently off. Do not send payment details.'}
                   </p>
                 )}
                 <p className="tiny-note mt-1">{rtl ? 'بوابات البطاقة/Apple Pay/مدى: NOT CONNECTED — بانتظار تفويض حوكمة مستقل.' : 'Card/Apple Pay/Mada gateways: NOT CONNECTED — pending separate governance authorization.'}</p>
@@ -394,7 +412,7 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
           items={[{ productId: p.id, qty, trainingOptionId: trainingId || null }]}
           title={rtl ? p.nameAr : p.nameEn}
           rtl={rtl}
-          onClose={() => setQuoteOpen(false)}
+          onClose={closeQuote}
         />
       )}
     </div>
