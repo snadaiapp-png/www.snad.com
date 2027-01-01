@@ -1,3 +1,4 @@
+import { quotesOnly } from '@/lib/commerce/store-mode';
 import { NextRequest } from 'next/server';
 import { prisma, withRequestScope } from '@/lib/db';
 import { storeTenantBySlug } from '@/lib/auth/session';
@@ -20,14 +21,14 @@ async function GET_impl(req: NextRequest) {
     return ok({
       store: { nameAr: tenant.storeNameAr, nameEn: tenant.storeNameEn, slug: tenant.slug },
       settings: {
-        paymentsMode: settings.paymentsMode,
+        paymentsMode: quotesOnly() ? 'OFF' : settings.paymentsMode,
         customerNotesMax: settings.customerNotesMax,
         defaultCurrency: settings.defaultCurrency,
-        whatsappNumber: settings.whatsappNumber,
+        whatsappNumber: quotesOnly() ? '' : settings.whatsappNumber,
         rfqEnabled: settings.rfqEnabled,
         termsVersion: settings.termsVersion,
       },
-      paymentMethods: (settings.paymentMethods ?? []).map((m) => ({ id: m.id, nameAr: m.nameAr, nameEn: m.nameEn, status: m.status, kind: m.kind, blocker: m.blocker ?? null })),
+      paymentMethods: quotesOnly() ? [] : (settings.paymentMethods ?? []).map((m) => ({ id: m.id, nameAr: m.nameAr, nameEn: m.nameEn, status: m.status, kind: m.kind, blocker: m.blocker ?? null })),
       currencies: currencies.map((c) => ({ ...c, provenance: rateProvenance(c, 'ar'), provenanceEn: rateProvenance(c, 'en') })),
       taxRates: countries,
       appearance,
