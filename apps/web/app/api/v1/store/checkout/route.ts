@@ -1,3 +1,4 @@
+import { quotesOnly } from '@/lib/commerce/store-mode';
 import { NextRequest } from 'next/server';
 import { prisma, withRequestScope } from '@/lib/db';
 import { ok, fail, parseBody, handleApiError } from '@/lib/api/http';
@@ -88,5 +89,6 @@ async function POST_impl(req: NextRequest) {
 }
 
 export function POST(...args: Parameters<typeof POST_impl>) {
+  if (quotesOnly()) return Promise.resolve(fail(403, 'RFQ_ONLY'));
   return withRequestScope(() => POST_impl(...args));
 }
