@@ -42,6 +42,16 @@ export default async function Guide(props: Props) {
     [t('كيف أتابع طلبي؟', 'How do I follow up?'),
      t('اكتب رقم طلبك في موضوع رسالة التواصل. لا ترفق كلمات مرور أو بيانات دفع.', 'Include your reference in the contact subject. Leave out passwords and payment details.')],
   ];
+  const needs = [
+    ['تخطيط موارد المنشأة', 'ERP'], ['إدارة العملاء', 'CRM'],
+    ['نقاط البيع', 'Point of sale'], ['المحاسبة', 'Accounting'],
+    ['المخزون', 'Inventory'], ['التسويق', 'Marketing'],
+    ['واتساب للأعمال', 'Business messaging'], ['الموظفون الرقميون', 'AI assistants'],
+    ['استخراج البيانات', 'Data extraction'], ['تحليل البيانات', 'Data analysis'],
+    ['التجارة الإلكترونية', 'E-commerce'], ['المشتريات', 'Procurement'],
+    ['الأتمتة', 'Automation'], ['التكاملات', 'Integrations'],
+    ['الاستشارات', 'Consulting'], ['الدعم الفني', 'Technical support'],
+  ];
   const cards = guide === 'solutions' ? [
     [t('التجزئة', 'Retail'), t('حدّد عدد الفروع ونقاط البيع وكيف تتابع المخزون بين الفروع.', 'Specify your branches, checkout stations and how you track stock across locations.')],
     [t('المطاعم والمقاهي', 'Restaurants and cafés'), t('اذكر قنوات استقبال الطلبات وطريقة تمريرها للمطبخ وأوقات الذروة.', 'Describe your order channels, kitchen handoff and peak hours.')],
@@ -94,7 +104,7 @@ export default async function Guide(props: Props) {
                   <h2 className="text-xl font-bold">{t(p.nameAr, p.nameEn)}</h2>
                   <p className="my-4 text-xl font-black text-sanad-700">
                     <bdi>{p.finalPrice.toLocaleString(locale)} {p.currency}</bdi>
-                    {' / '}{p.period === 'MONTHLY' ? t('شهر', 'month') : p.period === 'YEARLY' ? t('سنة', 'year') : p.period}
+                    {' / '}{p.period === 'MONTHLY' ? t('شهر', 'month') : ['YEARLY', 'ANNUAL'].includes(p.period) ? t('سنة', 'year') : p.period}
                   </p>
                   <ul className="list-inside list-disc">{(ar ? p.featuresAr : p.featuresEn).map(f => <li key={f}>{f}</li>)}</ul>
                 </article>
@@ -111,6 +121,15 @@ export default async function Guide(props: Props) {
               ))}
             </div>
           </>}
+          {guide === 'solutions' && (
+            <section className="rounded-2xl border bg-white p-6">
+              <h2 className="text-xl font-bold">{t('ما الذي تحتاجه في نشاطك؟', 'What does your business need?')}</h2>
+              <p>{t('اذكر المجالات المطلوبة في رسالتك لنراجع مدى توفرها.', 'Include the areas you need in your inquiry so we can check availability.')}</p>
+              <ul className="mt-4 grid list-inside list-disc gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {needs.map(([a, e]) => <li key={e}>{t(a, e)}</li>)}
+              </ul>
+            </section>
+          )}
           {guide === 'max-deals' && <p>{t('لطلب عرض مجمّع، حدّد المنتجات والكميات ومدة الاشتراك المطلوبة. اسأل عن التوفر والسعر النهائي وتاريخ انتهاء العرض.', 'For a bundle quote, list the products, quantities and subscription term. Ask for availability, the total and the expiry date.')}</p>}
           {guide !== 'contact' && <Link href="/contact" className="btn-primary">{t('أرسل استفسارك', 'Send an inquiry')}</Link>}
         </div>
