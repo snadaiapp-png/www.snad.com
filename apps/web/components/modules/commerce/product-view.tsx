@@ -233,7 +233,7 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
                   </div>
                 )}
                 <p className="tiny-note mt-2">
-                  {rtl ? `السعر قبل الضريبة — تُضاف ضريبة القيمة المضافة ${Math.round(p!.price.vatRate * 100)}٪ عند الإتمام` : `Excl. VAT — ${Math.round(p!.price.vatRate * 100)}% added at checkout`}
+                  {rtl ? `السعر قبل الضريبة — نسبة ضريبة القيمة المضافة ${Math.round(p!.price.vatRate * 100)}٪` : `Excl. VAT — ${Math.round(p!.price.vatRate * 100)}% VAT`}
                   {' · '}{rtl ? 'التسوية بالريال (SAR)' : 'Settlement in SAR'}
                 </p>
                 <p className="tiny-note mt-1">
@@ -275,7 +275,7 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
                   {p!.availability === 'IN_STOCK' && !p!.quoteOnly && (
                     <button className="btn-outline col-span-2" onClick={addToCart}>{rtl ? 'أضف إلى السلة' : 'Add to cart'}</button>
                   )}
-                  <a className="btn-ghost btn-sm col-span-1 text-center" href={`https://wa.me/${(p as unknown as { whatsapp?: string }).whatsapp ?? '966500000000'}`} target="_blank" rel="noopener noreferrer">{rtl ? 'استفسار واتساب' : 'WhatsApp'}</a>
+                  <Link className="btn-ghost btn-sm col-span-1 text-center" href="/contact">{rtl ? 'استفسر عن المنتج' : 'Ask about this product'}</Link>
                   <a className="btn-ghost btn-sm col-span-1 text-center" href={`tel:+966500000000`}>{rtl ? 'اتصال' : 'Call'}</a>
                   <Link className="btn-ghost btn-sm col-span-2 text-center" href={`/?openTicket=1#contact`}>{rtl ? 'فتح تذكرة دعم' : 'Create ticket'}</Link>
                 </div>
@@ -284,7 +284,7 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
                     {rtl ? 'الدفع الإلكتروني غير متاح حاليًا. لا ترسل أي بيانات دفع.' : 'Online payments are currently off. Do not send payment details.'}
                   </p>
                 )}
-                <p className="tiny-note mt-1">{rtl ? 'بوابات البطاقة/Apple Pay/مدى: NOT CONNECTED — بانتظار تفويض حوكمة مستقل.' : 'Card/Apple Pay/Mada gateways: NOT CONNECTED — pending separate governance authorization.'}</p>
+                <p className="tiny-note mt-1">{rtl ? 'احتفظ برقم طلب العرض للمتابعة.' : 'Keep your quote reference for follow-up.'}</p>
               </div>
 
               {p!.deliveryEstimateAr && (
@@ -345,7 +345,7 @@ export default function ProductView({ productSlug, storeSlug }: { productSlug: s
                       </div>
                     );
                   })}
-                  <p className="tiny-note col-span-full">{rtl ? `نسخة الشروط: ${p!.terms.version} — تُسجَّل النسخة المعتمدة عند تأكيد الطلب` : `Terms version ${p!.terms.version} — accepted version recorded at checkout`}</p>
+                  <p className="tiny-note col-span-full">{rtl ? 'راجع شروط الترخيص والدعم عند استلام العرض.' : 'Review licensing and support terms when you receive a quote.'}</p>
                 </dl>
               )}
               {tab === 'training' && (
