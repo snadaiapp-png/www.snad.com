@@ -22,6 +22,13 @@ export default defineConfig({
       name: 'chromium-mobile',
       use: { ...devices['iPhone 13'], browserName: 'chromium' }, // chromium device emulation (webkit binary not installed in this env)
     },
+    {
+      // ORDER 17-R3: tablet surface — Chromium device emulation of a real
+      // tablet profile (physical hardware is not available in the isolated
+      // lab; this is the honest tablet posture, recorded in the release notes)
+      name: 'chromium-tablet',
+      use: { ...devices['iPad Pro 11'], browserName: 'chromium' },
+    },
   ],
   webServer: process.env.SNAD_E2E_EXTERNAL
     ? undefined

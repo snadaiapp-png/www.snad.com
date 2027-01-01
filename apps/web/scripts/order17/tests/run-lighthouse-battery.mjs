@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * ORDER 17-R2 §5 — Lighthouse battery: 3 rounds per main page (lab metrics).
+ * ORDER 17-R3 §5 — Lighthouse battery: 3 rounds per main page (lab metrics).
  * Targets the LOCAL production build on :3000 (isolated, seeded DB).
- * Pages: /, /store, /p/<first-product-slug>, /login, /cart
+ * Pages: /, /store, /login, /cart, /checkout, /register and the tokenized
+ *        public quotation share view /quote/<no>?token=… (migration-10 surface).
  * Rounds: 3 mobile runs per page (+1 desktop round for / and /store).
  * Output: per-run JSON (full Lighthouse report) + a compact summary with
  * median/variance per page, and the status of the owner-listed a11y audits.
@@ -38,17 +39,33 @@ function median(arr) { const s = [...arr].sort((a, b) => a - b); const m = Math.
 
 const WATCHED_AUDITS = ['color-contrast', 'label-content-name-mismatch', 'target-size', 'landmark-one-main', 'td-has-header', 'meta-description'];
 
-async function productSlug() {
-  try { const j = JSON.parse(readFileSync('/tmp/lh-slug.json', 'utf8')); return j.slug; } catch { return null; }
+// R3: resolve the shared quotation (SENT/VIEWED/ACCEPTED with a token) through
+// the PLATFORM_ADMIN session so the tokenized share view is measured as the
+// public customer would receive it.
+async function sharedQuote() {
+  try {
+    const login = await fetch(BASE + '/api/v1/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@snad.dev', password: 'Admin#1234' }),
+    });
+    const cookie = (login.headers.get('set-cookie') ?? '').match(/sanad_session=[^;]+/)?.[0] ?? '';
+    const r = await fetch(BASE + '/api/v1/admin/store/quotations?kind=documents', { headers: { cookie } });
+    const j = await r.json();
+    const q = (j?.data?.items ?? []).find((x) => ['SENT', 'VIEWED', 'ACCEPTED'].includes(x.status) && x.shareToken);
+    return q ? { quoteNo: q.quoteNo, token: q.shareToken } : null;
+  } catch { return null; }
 }
 
-const slug = await productSlug();
+const shared = await sharedQuote();
+if (!shared) console.log('[lh] WARN: no shared quotation resolved — the quotation page will be skipped');
 const PAGES = [
   { id: 'home', path: '/' },
   { id: 'store', path: '/store' },
-  ...(slug ? [{ id: 'product', path: `/p/${slug}` }] : []),
   { id: 'login', path: '/login' },
   { id: 'cart', path: '/cart' },
+  { id: 'checkout', path: '/checkout' },
+  { id: 'register', path: '/register' },
+  ...(shared ? [{ id: 'quotation', path: `/quote/${shared.quoteNo}?token=${shared.token}` }] : []),
 ];
 
 const runs = [];

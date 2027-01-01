@@ -9,7 +9,7 @@
  *   1. recreate the database (DROP + CREATE — the run is authoritative);
  *   2. D5 Test-Administration provisioning (gate roles + one-time migration
  *      membership + temporary schema-CREATE), identical to the CI gate;
- *   3. `prisma migrate deploy` (all 9 migrations, fail-closed guards on);
+ *   3. `prisma migrate deploy` (all 10 migrations, fail-closed guards on);
  *   4. migration privilege closure + independent verification (revocation →
  *      catalog assertions → runtime probes → NumberMigrationGate CLOSED);
  *   5. seed via the RESTRICTED seeder identity (sanad_seeder — never admin).
@@ -41,7 +41,7 @@ await recreateDatabase(DB);
 console.log('[prepare-unit-db] 2/5 D5 provisioning (roles verified)');
 await provisionRoles(DB);
 
-console.log('[prepare-unit-db] 3/5 prisma migrate deploy (9 migrations)');
+console.log('[prepare-unit-db] 3/5 prisma migrate deploy (10 migrations)');
 const mig = migrateDeploy(DB);
 if (!mig.ok) {
   console.error('[prepare-unit-db] FAILED: migrate deploy\n' + mig.stdout.slice(-1500) + mig.stderr.slice(-800));

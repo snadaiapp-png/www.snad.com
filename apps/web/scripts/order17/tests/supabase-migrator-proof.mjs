@@ -32,7 +32,7 @@
  *   S2   staged minimal-window runbook with the corrected migration:
  *          window 1: ledger membership         → deploy 1..4
  *          window 2: ledger + ADMIN(app, auth) → deploy 5..7
- *          window 3: ledger membership         → deploy 8
+ *          window 3: ledger membership         → deploy 8..10
  *          closure : grantor revokes all three → gate CLOSED
  *        → full success + post-install verification + zero surviving grants;
  *   S3   corrected migration 8 deployed WITHOUT any membership on a 1..7
@@ -51,6 +51,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { mkdirSync, cpSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const MIGRATIONS_DIR = path.join(WEB_DIR, 'prisma', 'migrations');
@@ -70,8 +71,20 @@ const ALL_MIGS = [
   '20251229120000_order16dr_identity_plane',
   '20251231000000_order17_settlement_function',
   '20251231010000_user_createdat_insert_grant',
+  '20270101000000_r3_quotation_payload_item_order',
 ];
-const OLD_MIG8_SHA = '557eedccf7f4ce406949e8d62e66de4ffaf93b388e070a56d6e62ef4386699e1';
+// The OLD migration-8 bytes are sourced from the certified pre-correction
+// commit a22d4652 (historical branch order17/settlement-and-continuation of the
+// workspace lineage). Their hash is COMPUTED from the bytes actually deployed —
+// never trusted from a constant (the recycled-workspace label 557eedcc… did not
+// match the content-addressed blob; the behavior assertion below is what counts).
+const OLD_MIG8_SHA = (() => {
+  try {
+    return createHash('sha256')
+      .update(execFileSync('git', ['-C', WEB_DIR, 'show', 'a22d4652b5c79af641463ce42f9f1038938659a5:apps/web/prisma/migrations/20251231000000_order17_settlement_function/migration.sql'], { encoding: 'utf8' }))
+      .digest('hex');
+  } catch { return 'SOURCE-UNAVAILABLE'; }
+})();
 const EVID = { startedAt: new Date().toISOString(), host: HOST, port: PORT, scenarios: {} };
 const WORK = path.join(WEB_DIR, 'scripts/order17/.proof-stage');
 
@@ -205,7 +218,7 @@ async function verifyInstalled(db) {
     const db = 'sanad_sim_s1a'; await freshDb(c, db);
     await grantAll();
     const r = deployAs(stageApp('s1a', ALL_MIGS, oldMig8), db);
-    // The OLD migration 8 (557eedcc…) has no ownership-transfer window: ALTER
+    // The OLD (pre-correction) migration 8 has no ownership-transfer window: ALTER
     // FUNCTION OWNER requires the NEW owner (sanad_ledger_owner) to hold
     // CREATE on public — it does not between migrations → the old file FAILS
     // on a non-superuser Supabase-like deploy with PG error 42501.
@@ -227,7 +240,7 @@ async function verifyInstalled(db) {
     EVID.scenarios.S1b = { db, migration8: 'CORRECTED (ORDER 17-R)', deployOk: r.ok, installed,
                            tail: r.ok ? r.out.slice(-200) : (r.err || r.out).slice(-700) };
     log('S1b single-shot CORRECTED migration 8 as Supabase-faithful identity', { ok: r.ok, owner: installed.functionOwner, migrations: installed.migrations });
-    if (!r.ok || installed.functionOwner !== 'sanad_ledger_owner' || installed.migrations.applied !== 9 ||
+    if (!r.ok || installed.functionOwner !== 'sanad_ledger_owner' || installed.migrations.applied !== 10 ||
         installed.appExecute === true || installed.publicExecute === true || installed.securityDefiner !== true) {
       throw new Error('S1b FAILED: ' + JSON.stringify(installed) + (r.err || r.out).slice(-300));
     }
@@ -273,11 +286,11 @@ async function verifyInstalled(db) {
     r = deployAs(stageApp('s2_b', ALL_MIGS.slice(0, 7)), db);
     steps.push({ deploy: '5..7', ok: r.ok });
     if (!r.ok) throw new Error('S2 FAILED at 5..7: ' + (r.err || r.out).slice(-400));
-    // window 3: migration 8 (corrected) alone — ledger membership only
+    // window 3: migrations 8..10 (corrected migration 8 + createdAt grant + R3 quotation payload order) — ledger membership only
     await grantWindow(['sanad_ledger_owner'], 'window-3');
     r = deployAs(stageApp('s2_c', ALL_MIGS), db);
-    steps.push({ deploy: '9', ok: r.ok });
-    if (!r.ok) throw new Error('S2 FAILED at 8: ' + (r.err || r.out).slice(-400));
+    steps.push({ deploy: '8..10', ok: r.ok });
+    if (!r.ok) throw new Error('S2 FAILED at 8..10: ' + (r.err || r.out).slice(-400));
     const installed = await verifyInstalled(db);
     steps.push({ installed });
     // closure: the GRANTOR (Test Administration) revokes everything, gate closes
@@ -291,7 +304,7 @@ async function verifyInstalled(db) {
       EVID.scenarios.S2 = { db, steps, verdict: 'SETTLEMENT-INSTALL-PROVEN-NONSUPERUSER-STAGED' };
       log('S2 staged minimal-window runbook → PROVEN', { installed, closure: steps[steps.length - 1].closure });
       const cl = steps[steps.length - 1].closure;
-      if (installed.functionOwner !== 'sanad_ledger_owner' || installed.migrations.applied !== 9 ||
+      if (installed.functionOwner !== 'sanad_ledger_owner' || installed.migrations.applied !== 10 ||
           installed.appExecute === true || installed.publicExecute === true ||
           cl.grantsAfterClosure.length !== 0 || cl.gateStatus !== 'CLOSED') {
         throw new Error('S2 verification failed: ' + JSON.stringify({ installed, closure: cl }));

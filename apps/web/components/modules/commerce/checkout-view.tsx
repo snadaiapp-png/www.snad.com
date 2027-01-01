@@ -98,19 +98,25 @@ export default function CheckoutView() {
   if (error) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-ink-50 px-4" dir={rtl ? 'rtl' : 'ltr'}>
-        <ToastHost /><div className="card max-w-md"><ErrorState message={error} /></div>
-        <Link href="/cart" className="link mt-4">{rtl ? 'رجوع للسلة' : 'Back to cart'}</Link>
+        {/* ORDER 17-R3 a11y: every checkout state carries a real <main> landmark */}
+        <main className="contents">
+          <ToastHost /><div className="card max-w-md"><ErrorState message={error} /></div>
+          <Link href="/cart" className="link mt-4">{rtl ? 'رجوع للسلة' : 'Back to cart'}</Link>
+        </main>
       </div>
     );
   }
   if (!cart) {
-    return <div className="flex min-h-screen items-center justify-center bg-ink-50" dir={rtl ? 'rtl' : 'ltr'}><ToastHost /><TableSkeleton rows={4} cols={3} /></div>;
+    return <div className="flex min-h-screen items-center justify-center bg-ink-50" dir={rtl ? 'rtl' : 'ltr'}><main className="contents"><ToastHost /><TableSkeleton rows={4} cols={3} /></main></div>;
   }
   if (cart.items.length === 0 && !done) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-ink-50 px-4" dir={rtl ? 'rtl' : 'ltr'}>
-        <ToastHost /><div className="card max-w-md"><EmptyState title={rtl ? 'السلة فارغة' : 'Cart is empty'} /></div>
-        <Link href="/store" className="link mt-4">{rtl ? 'تصفح المتجر' : 'Browse store'}</Link>
+        {/* ORDER 17-R3 a11y: the empty-cart state carries the landmark too */}
+        <main className="contents">
+          <ToastHost /><div className="card max-w-md"><EmptyState title={rtl ? 'السلة فارغة' : 'Cart is empty'} /></div>
+          <Link href="/store" className="link mt-4">{rtl ? 'تصفح المتجر' : 'Browse store'}</Link>
+        </main>
       </div>
     );
   }

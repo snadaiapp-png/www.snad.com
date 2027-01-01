@@ -210,8 +210,8 @@ export async function migrationClosure(db) {
     const gateRow = await c.query(
       `SELECT status FROM "NumberMigrationGate" WHERE gate='TEMPORARY_MEMBERSHIP'`);
     results.migrationGateStatus = gateRow.rows[0]?.status ?? 'ABSENT';
-    if (results.migrations.applied !== 9 || results.migrations.broken !== 0) {
-      throw new Error(`MIGRATION-VERIFY-FAILED: applied=${results.migrations.applied} broken=${results.migrations.broken} (expected 9 applied, 0 broken — 7 historical, the ORDER 17 settlement function, and the ORDER 17-R2 User.createdAt INSERT grant)`);
+    if (results.migrations.applied !== 10 || results.migrations.broken !== 0) {
+      throw new Error(`MIGRATION-VERIFY-FAILED: applied=${results.migrations.applied} broken=${results.migrations.broken} (expected 10 applied, 0 broken — 7 historical, the ORDER 17 settlement function, the ORDER 17-R2 User.createdAt INSERT grant, and the ORDER 17-R3 quotation payload item-order correction)`);
     }
     if (results.migrationGateStatus !== 'CLOSED') {
       throw new Error(`GATE-FAILED: NumberMigrationGate=${results.migrationGateStatus}`);

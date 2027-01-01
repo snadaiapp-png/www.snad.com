@@ -119,7 +119,7 @@ async function ledgerStats(c, kind, scope) {
     try {
       const closure = await migrationClosure(DB);
       p.check('privilege-closure-verified', true, closure);
-      p.check('9-applied-0-broken', closure.migrations.applied === 9 && closure.migrations.broken === 0, closure.migrations);
+      p.check('10-applied-0-broken', closure.migrations.applied === 10 && closure.migrations.broken === 0, closure.migrations);
       p.check('NumberMigrationGate-CLOSED', closure.migrationGateStatus === 'CLOSED', closure.migrationGateStatus);
       p.note({ migrationGate: closure.migrationGate });
     } finally { await c.end(); }
