@@ -47,12 +47,13 @@ const SOCIAL_ICONS: Record<string, string> = {
 export default async function LandingPage() {
   const { d, locale } = await getDict();
   const rtl = locale === 'ar';
-  const [settings, branding, plansResult, socialLinks] = await Promise.all([
+  const [settings, branding, plansResult, allLinks] = await Promise.all([
     getSiteSettings(),
     getBrandingAssets(),
     getPublishedPlans(),
     prisma.socialLink.findMany({ where: { enabled: true }, orderBy: { position: 'asc' } }),
   ]);
+  const socialLinks = allLinks.filter(l => !l.url.includes('966500000000'));
   const plans = plansResult.source === 'DB' ? plansResult.plans : [];
 
   const orgNameAr = settings['contact.companyName'] || 'سند';
@@ -60,7 +61,7 @@ export default async function LandingPage() {
 
   const contact = {
     email: settings['contact.email'] || 'snad.ai.app@gmail.com',
-    phone: settings['contact.phone'] || '',
+    phone: (settings['contact.phone'] || '').replace(/^.*966500000000.*$/, ''),
     whatsapp: settings['contact.whatsapp'] || '',
     address: [settings['contact.address'], settings['contact.city'], settings['contact.country']].filter(Boolean).join(' — '),
     workingHours: settings['contact.workingHours'] || '',
@@ -228,7 +229,7 @@ export default async function LandingPage() {
               <div key={p.key} className={`rounded-2xl border p-6 ${p.featured ? 'border-gold-500 bg-white/10 shadow-2xl' : 'border-white/15 bg-white/5'}`}>
                 {(rtl ? p.badgeAr : p.badgeEn) ? <span className="badge-gold mb-3">★ {rtl ? p.badgeAr : p.badgeEn}</span> : null}
                 <h3 className="text-lg font-black">{rtl ? p.nameAr : p.nameEn}</h3>
-                <p className="mt-3"><span className="num text-4xl font-black">{num(p.finalPrice, locale)}</span> <span className="text-sm text-white/60">{p.currency} / {d.landing.perMonth}</span></p>
+                <p className="mt-3"><span className="num text-4xl font-black">{num(p.finalPrice, locale)}</span> <span className="text-sm text-white/60">{p.currency} / {p.period === 'MONTHLY' ? d.landing.perMonth : ['YEARLY', 'ANNUAL'].includes(p.period) ? (rtl ? 'سنة' : 'year') : p.period}</span></p>
                 <ul className="mt-5 space-y-2.5 text-sm text-white/80">
                   {(rtl ? p.featuresAr : p.featuresEn).map((f) => (
                     <li key={f} className="flex items-start gap-2">
