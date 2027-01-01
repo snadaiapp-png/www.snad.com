@@ -31,7 +31,7 @@ type TrainingOption = { id: string; nameAr: string; nameEn: string; price: numbe
 const SLUG = 'snad-demo';
 const f = (v: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(v);
 
-export default function CartView() {
+export default function CartView({ rfqOnly = true }: { rfqOnly?: boolean }) {
   const router = useRouter();
   const [locale, setLocale] = useState<'ar' | 'en'>('ar');
   const [cart, setCart] = useState<CartData | null>(null);
@@ -210,7 +210,7 @@ export default function CartView() {
                     <button className="btn-outline btn-sm" onClick={applyCoupon} disabled={busy}>{d(rtl, 'تطبيق', 'Apply')}</button>
                   </div>
                 )}
-                <p className="tiny-note mt-1">{rtl ? 'يُدقق الكوبون على الخادم عند التطبيق وعند الإتمام.' : 'Coupon is validated server-side on apply and at checkout.'}</p>
+                <p className="tiny-note mt-1">{rtl ? 'يتحقق النظام من الكوبون عند تطبيقه.' : 'The coupon is checked when applied.'}</p>
               </div>
               <div className="card p-4">
                 <p className="text-sm font-black">{rtl ? 'ملاحظات الطلب (Customer Notes)' : 'Customer notes'}</p>
@@ -230,19 +230,19 @@ export default function CartView() {
                 {cart.totalsSAR.trainingCost > 0 && <div className="flex justify-between"><dt>{rtl ? 'التدريب' : 'Training'}</dt><dd className="num font-bold">{f(dsp.training)} {dsp.symbol}</dd></div>}
                 {cart.totalsSAR.discount > 0 && <div className="flex justify-between text-green-700"><dt>{rtl ? 'الخصم' : 'Discount'}</dt><dd className="num font-bold">−{f(dsp.discount)} {dsp.symbol}</dd></div>}
                 <div className="flex justify-between"><dt>{rtl ? 'ضريبة القيمة المضافة' : 'VAT'}</dt><dd className="num font-bold">{f(dsp.vat)} {dsp.symbol}</dd></div>
-                <div className="mt-2 flex justify-between border-t border-ink-100 pt-2 text-base"><dt className="font-black">{rtl ? 'الإجمالي' : 'Total'}</dt><dd className="num font-black text-sanad-700">{f(dsp.total)} {dsp.symbol}</dd></div>
+                <div className="mt-2 flex justify-between border-t border-ink-100 pt-2 text-base"><dt className="font-black">{rtl ? 'الإجمالي التقديري' : 'Estimated total'}</dt><dd className="num font-black text-sanad-700">{f(dsp.total)} {dsp.symbol}</dd></div>
                 {cur !== 'SAR' && (
                   <>
                     <p className="tiny-note mt-1">{rtl ? `سعر الصرف: ${dsp.rateNote}` : `FX: ${dsp.rateNote}`}</p>
-                    <p className="tiny-note">{rtl ? `عملة التسوية الفعلية: ريال سعودي (SAR) — الإجمالي النهائي ${f(cart.totalsSAR.total)} ر.س` : `Settlement currency: SAR — final total ${f(cart.totalsSAR.total)} SAR`}</p>
+                    <p className="tiny-note">{rtl ? `التقدير بالريال السعودي ${f(cart.totalsSAR.total)} ر.س` : `Estimated total in SAR ${f(cart.totalsSAR.total)} SAR`}</p>
                   </>
                 )}
               </dl>
               <div className="mt-4 flex flex-wrap gap-2">
-                <button className="btn-primary flex-1" onClick={() => router.push('/checkout')} disabled={busy}>{rtl ? 'إتمام الطلب' : 'Checkout'}</button>
+                {!rfqOnly && (<button className="btn-primary flex-1" onClick={() => router.push('/checkout')} disabled={busy}>{rtl ? 'إتمام الطلب' : 'Checkout'}</button>)}
                 <button className="btn-outline flex-1" onClick={() => setQuoteOpen(true)} disabled={busy}>{rtl ? 'طلب عرض سعر للسلة' : 'Request quote for cart'}</button>
               </div>
-              <p className="tiny-note mt-2">{rtl ? 'الشحن يُحسب في الخطوة التالية حسب الدولة والوزن. PAYMENTS=OFF: لا معاملة إلكترونية.' : 'Shipping is calculated at the next step by country and weight. PAYMENTS=OFF: no online transaction.'}</p>
+              <p className="tiny-note mt-2">{rtl ? 'راجع الكميات والتكلفة التقديرية. طلب العرض لا يتطلب دفعًا.' : 'Review quantities and estimates. No payment is needed for a quote.'}</p>
             </div>
           </>
         )}
