@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /**
- * ORDER 17-R2 §4 — RTM page sweep (74 pages) via real browser (Playwright).
+ * ORDER 17-R3 §3 — RTM page sweep (76-page contract) via real browser (Playwright).
  *
- * For EVERY page route, in BOTH desktop (1280x720) and mobile (390x844)
- * viewports, with the correct session (owner for dashboard/admin, guest for
- * storefront/auth), this records REAL rendering evidence:
- *   - final HTTP status and URL
- *   - <main> landmark presence
- *   - Next.js error-boundary presence ("Application error" / error.tsx text)
- *   - console error count (collected per page)
- *   - full-page screenshot (evidence artifact)
- * and classifies each page: VERIFIED / PARTIAL / FAILED.
+ * R3 corrections over the R2 sweep (owner-mandated):
+ *   - the data-resolution fetches use the PLATFORM_ADMIN session (the owner
+ *     session silently lost /p, /preview and the share contract);
+ *   - /checkout and /preview/<slug> are swept explicitly;
+ *   - the tokenized /quote/<number>?token=… positive contract AND the tokenless
+ *     /quote/<number> 404 security contract are both swept (the 404 IS the
+ *     contract — recorded as VERIFIED, never as a failure);
+ *   - every page renders in BOTH desktop (1280x720) and mobile (390x844)
+ *     viewports with real rendering evidence:
+ *       final HTTP status and URL, <main> landmark presence, Next.js error
+ *       boundary, console errors, full screenshot; verdict VERIFIED/PARTIAL/FAILED.
  *
  * Usage: node scripts/order17/tests/run-rtm-page-sweep.mjs [--base http://127.0.0.1:3000] [--out dir]
  */
@@ -28,6 +30,7 @@ const SHOTS = path.join(OUT, 'pages');
 mkdirSync(SHOTS, { recursive: true });
 
 const OWNER = { email: 'owner@snad.dev', password: 'Owner#1234' };
+const ADMIN = { email: 'admin@snad.dev', password: 'Admin#1234' };
 
 const OWNER_PAGES = [
   '/dashboard', '/orders', '/products', '/categories', '/customers', '/quotations',
@@ -48,16 +51,13 @@ const OWNER_PAGES = [
   '/admin/store/taxes', '/admin/store/training', '/admin/store/videos',
   '/admin/tenants', '/admin/users',
 ];
-const GUEST_PAGES = [
-  '/', '/login', '/register', '/store', '/store/wishlist', '/cart',
-  // dynamic ones appended below
-];
+const GUEST_PAGES = ['/', '/login', '/register', '/store', '/store/wishlist', '/cart'];
 
 async function main() {
   const startedUtc = new Date().toISOString();
   const browser = await chromium.launch();
 
-  // owner storage state
+  // owner storage state (tenant pages)
   const ownerCtx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ar' });
   const ownerPage = await ownerCtx.newPage();
   await ownerPage.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
@@ -69,21 +69,54 @@ async function main() {
   const ownerCookieHeader = (ownerState.cookies ?? []).map((c) => `${c.name}=${c.value}`).join('; ');
   await ownerCtx.close();
 
-  // dynamic guest targets from real data (owner-cookie fetches; tolerate non-JSON)
-  const safeJson = async (u) => { try { const r = await fetch(BASE + u, { headers: { cookie: ownerCookieHeader } }); return await r.json(); } catch { return null; } };
+  // PLATFORM_ADMIN storage state (admin pages context + resolution fetches)
+  const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 720 }, locale: 'ar' });
+  const adminPage = await adminCtx.newPage();
+  await adminPage.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
+  await adminPage.fill('#email', ADMIN.email);
+  await adminPage.fill('#password', ADMIN.password);
+  await adminPage.click('button[type=submit]');
+  await adminPage.waitForURL(/dashboard|\/$/, { timeout: 20000 }).catch(() => {});
+  const adminState = await adminCtx.storageState();
+  const adminCookieHeader = (adminState.cookies ?? []).map((c) => `${c.name}=${c.value}`).join('; ');
+  await adminCtx.close();
+
+  // dynamic guest targets from real data — R3: resolved with the PLATFORM_ADMIN
+  // session (the owner session silently lost /p, /preview and the share contract)
+  const safeJson = async (u) => { try { const r = await fetch(BASE + u, { headers: { cookie: adminCookieHeader } }); return await r.json(); } catch { return null; } };
   const cat = await safeJson('/api/v1/store/catalog?slug=snad-demo');
   const products = cat?.data?.products ?? cat?.data?.items ?? [];
   const prodSlug = products[0]?.slug ?? null;
   if (prodSlug) GUEST_PAGES.push(`/store/${prodSlug}`); // /store/<slug> is the PRODUCT detail contract
   const cms = await safeJson('/api/v1/admin/cms/pages');
   const cmsSlug = cms?.data?.items?.[0]?.slug ?? cms?.data?.[0]?.slug ?? null;
-  if (cmsSlug) GUEST_PAGES.push(`/p/${cmsSlug}`);       // /p/<slug> is the published CMS page contract
-  const quotes = await safeJson('/api/v1/quotations');
-  const quoteNo = quotes?.data?.items?.[0]?.quoteNo ?? null;
-  if (quoteNo) GUEST_PAGES.push(`/quote/${quoteNo}`);
-  const seededOrders = await safeJson('/api/v1/orders');
+  if (cmsSlug) {
+    GUEST_PAGES.push(`/p/${cmsSlug}`);        // /p/<slug> is the published CMS page contract
+    GUEST_PAGES.push(`/preview/${cmsSlug}`);  // /preview/<slug> is the admin preview contract
+  }
+  GUEST_PAGES.push('/checkout');              // R3: the guest checkout surface (empty-cart state renders)
+  const docs = await safeJson('/api/v1/admin/store/quotations?kind=documents');
+  const shared = (docs?.data?.items ?? []).find((q) => ['SENT', 'VIEWED', 'ACCEPTED'].includes(q.status) && q.shareToken);
+  if (shared) {
+    GUEST_PAGES.push(`/quote/${shared.quoteNo}?token=${shared.shareToken}`); // tokenized POSITIVE contract
+    GUEST_PAGES.push(`/quote/${shared.quoteNo}`);                            // tokenless — the asserted 404 security contract
+  }
+  // orders are TENANT-scoped — resolve with the OWNER session (the platform
+  // admin session legitimately sees none)
+  const safeJsonOwner = async (u) => { try { const r = await fetch(BASE + u, { headers: { cookie: ownerCookieHeader } }); return await r.json(); } catch { return null; } };
+  const seededOrders = await safeJsonOwner('/api/v1/orders');
   const orderNo = seededOrders?.data?.items?.[0]?.orderNo ?? null;
   if (orderNo) GUEST_PAGES.push(`/checkout/result/${orderNo}`);
+
+  // pages that render under the PLATFORM_ADMIN context (R3: /preview/<slug>)
+  const ADMIN_CTX_PAGES = cmsSlug ? [`/preview/${cmsSlug}`] : [];
+  // GUEST pages whose contract IS a 404 (the security contract — VERIFIED when
+  // 404): the tokenless share URL and the ANONYMOUS preview (drafts never leak
+  // publicly). The ADMIN-context preview of the same route expects 200 — the
+  // 404 contract is scoped to the guest context ONLY.
+  const EXPECT_404_GUEST = new Set();
+  if (shared) EXPECT_404_GUEST.add(`/quote/${shared.quoteNo}`);
+  if (cmsSlug) EXPECT_404_GUEST.add(`/preview/${cmsSlug}`);
 
   async function sweep(route, sessionState, ctxName) {
     const ctx = await browser.newContext({
@@ -118,8 +151,13 @@ async function main() {
       await page.close();
     }
     await ctx.close(); await mobile.close();
-    const ok = results.filter((r) => r.status >= 200 && r.status < 400 && !r.errorBoundary && r.mainLandmark && r.consoleErrors.length === 0);
-    const dead = results.filter((r) => r.status >= 400 || r.errorBoundary);
+    const expect404 = ctxName === 'guest' && EXPECT_404_GUEST.has(route);
+    const ok = expect404
+      ? results.filter((r) => r.status === 404 && !r.errorBoundary) // the 404 IS the contract
+      : results.filter((r) => r.status >= 200 && r.status < 400 && !r.errorBoundary && r.mainLandmark && r.consoleErrors.length === 0);
+    const dead = expect404
+      ? results.filter((r) => r.status !== 404)
+      : results.filter((r) => r.status >= 400 || r.errorBoundary);
     const verdict = dead.length === results.length ? 'FAILED' : ok.length === results.length ? 'VERIFIED' : 'PARTIAL';
     console.log(`${verdict.padEnd(10)} ${route}  [${results.map((r) => `${r.view}:${r.status}${r.errorBoundary ? '!ERR' : ''}${r.mainLandmark ? '' : ' NOMAIN'}`).join(' ')}]`);
     return { route, ctx: ctxName, verdict, views: results };
@@ -127,11 +165,12 @@ async function main() {
 
   const pages = [];
   for (const r of OWNER_PAGES) pages.push(await sweep(r, ownerState, 'owner'));
+  for (const r of ADMIN_CTX_PAGES) pages.push(await sweep(r, adminState, 'admin'));
   for (const r of GUEST_PAGES) pages.push(await sweep(r, null, 'guest'));
 
   await browser.close();
   const summary = {
-    run: 'RTM-PAGE-SWEEP', base: BASE, startedUtc, finishedUtc: new Date().toISOString(),
+    run: 'RTM-PAGE-SWEEP-R3', base: BASE, startedUtc, finishedUtc: new Date().toISOString(),
     totals: {
       pages: pages.length,
       verified: pages.filter((p) => p.verdict === 'VERIFIED').length,

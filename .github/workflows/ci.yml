@@ -317,8 +317,12 @@ jobs:
             SELECT count(*),
                    count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL)
               INTO applied, broken FROM public."_prisma_migrations";
-            IF applied <> 9 OR broken <> 0 THEN
-              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 9 applied, 0 broken — 7 historical, the ORDER 17 settlement-function migration is the 8th, the ORDER 17-R2 User.createdAt INSERT grant is the 9th)', applied, broken;
+            IF applied <> 10 OR broken <> 0 THEN
+              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: applied=% broken=% (expected 10 applied, 0 broken through ORDER 17-R3)', applied, broken;
+            END IF;
+            IF (SELECT count(*) FROM public."_prisma_migrations"
+                WHERE migration_name = '20270101000000_r3_quotation_payload_item_order') <> 1 THEN
+              RAISE EXCEPTION 'MIGRATION-VERIFY-FAILED: expected exactly one 20270101000000_r3_quotation_payload_item_order';
             END IF;
           END
           $migverify$;

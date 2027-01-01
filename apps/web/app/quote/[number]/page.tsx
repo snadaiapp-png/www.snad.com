@@ -52,10 +52,12 @@ async function PrintableQuotePage_impl({
   return (
     <div className="min-h-screen bg-ink-100 py-6 print:bg-white" dir="rtl">
       <style>{`@media print { .no-print { display: none !important; } .print-doc { box-shadow: none !important; margin: 0 !important; max-width: 100% !important; } body { background: #fff; } }`}</style>
-      <div className="mx-auto mb-4 flex max-w-[820px] items-center justify-between px-4 no-print">
-        <p className="tiny-note">{quote.quoteNo} · V{quote.version}</p>
-        <PrintButton />
-      </div>
+      {/* ORDER 17-R3 a11y: the printable share view carries a real <main> landmark */}
+      <main>
+        <div className="mx-auto mb-4 flex max-w-[820px] items-center justify-between px-4 no-print">
+          <p className="tiny-note">{quote.quoteNo} · V{quote.version}</p>
+          <PrintButton />
+        </div>
       <article className="print-doc mx-auto max-w-[820px] rounded-xl bg-white p-8 shadow print:rounded-none print:p-0">
         <header className="flex items-start justify-between border-b-2 border-sanad-600 pb-4">
           <div>
@@ -142,6 +144,7 @@ async function PrintableQuotePage_impl({
           <p className="tiny-note">Print / Save as PDF عبر زر الطباعة أعلاه.</p>
         </footer>
       </article>
+      </main>
     </div>
   );
 }
