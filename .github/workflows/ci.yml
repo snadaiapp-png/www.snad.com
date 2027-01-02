@@ -425,4 +425,4 @@ jobs:
           export DIRECT_URL="$APP_DATABASE_URL"
           # Keep the existing offline fixture suite and exercise the deployed default on a fresh server.
           SANAD_OFFLINE_SANDBOX=1 npm run test:e2e -- --retries=0 --workers=2
-          PORT=3101 SANAD_OFFLINE_SANDBOX=0 npm run test:e2e -- order20-rfq.spec.ts --retries=0 --workers=1
+          SANAD_OFFLINE_SANDBOX=0 npm run test:e2e -- order20-rfq.spec.ts --retries=0 --workers=1
