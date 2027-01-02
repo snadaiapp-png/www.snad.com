@@ -6,6 +6,11 @@ import { LOCALE_COOKIE_LABEL } from '@/lib/locale-server';
 import { LocaleProvider } from '@/components/providers/locale-context';
 import { getSiteSettings } from '@/lib/site-settings';
 
+import { IBM_Plex_Sans_Arabic, Inter } from 'next/font/google';
+
+const plex = IBM_Plex_Sans_Arabic({weight:['400','500','600','700'], subsets:['arabic'], variable:'--plex',display:'swap'});
+const inter = Inter({subsets:['latin'], variable:'--inter',display:'swap'});
+
 export async function generateMetadata(): Promise<Metadata> {
   // Global SEO from Admin → SEO (SiteSetting) — database is the source of truth.
   const s = await getSiteSettings();
@@ -32,7 +37,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const store = await cookies();
   const locale = store.get(LOCALE_COOKIE_LABEL)?.value === 'en' ? 'en' : 'ar';
   return (
-    <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning>
+    <html className={[plex.variable,inter.variable].join(" ")} lang={locale} dir={dirOf(locale)} suppressHydrationWarning>
       <head>
         {/* V4.1 §3 — Cairo is SELF-HOSTED (public/fonts/cairo, variable woff2,
             weights 400–900) with @font-face in globals.css. No Google Fonts CDN:
