@@ -3,6 +3,7 @@
  * SEO defaults and email display config. Stored in SiteSetting, every change
  * snapshotted into EntityVersion (restore creates a NEW version, never wipes).
  */
+import { requirePermission } from '@/lib/auth/session';
 import { prisma } from '@/lib/db';
 import { createVersion } from '@/lib/versions';
 
@@ -21,6 +22,15 @@ export const SETTING_GROUPS: Record<SettingsGroup, { key: string; type: 'text' |
     { key: 'branding.ogImage', type: 'media', labelAr: 'صورة المشاركة الافتراضية', labelEn: 'Default OG image' },
   ],
   contact: [
+    { key: 'contact.registration', type: 'text', labelAr: 'رقم السجل التجاري', labelEn: 'Commercial registration' },
+    { key: 'contact.taxStatus', type: 'text', labelAr: 'التسجيل الضريبي', labelEn: 'VAT registration' },
+    { key: 'contact.vatNumber', type: 'text', labelAr: 'الرقم الضريبي', labelEn: 'VAT number' },
+    { key: 'contact.privacyEmail', type: 'text', labelAr: 'بريد الخصوصية', labelEn: 'Privacy email' },
+    { key: 'contact.mailDays', type: 'text', labelAr: 'حفظ البريد بالأيام', labelEn: 'Email retention days' },
+    { key: 'contact.rfqDays', type: 'text', labelAr: 'حفظ طلبات العروض بالأيام', labelEn: 'Quote retention days' },
+    { key: 'contact.privacyDraft', type: 'text', labelAr: 'مسودة الخصوصية', labelEn: 'Privacy draft' },
+    { key: 'contact.termsDraft', type: 'text', labelAr: 'مسودة شروط العرض', labelEn: 'Quote terms draft' },
+    { key: 'contact.refundDraft', type: 'text', labelAr: 'مسودة الإلغاء والاسترجاع', labelEn: 'Cancellation and refund draft' },
     { key: 'contact.companyName', type: 'text', labelAr: 'اسم المؤسسة', labelEn: 'Company name' },
     { key: 'contact.email', type: 'text', labelAr: 'البريد الإداري', labelEn: 'Admin email' },
     { key: 'contact.phone', type: 'text', labelAr: 'الهاتف', labelEn: 'Phone' },
@@ -48,6 +58,10 @@ export const SETTING_GROUPS: Record<SettingsGroup, { key: string; type: 'text' |
 
 /** Defaults are only a fallback until the admin overrides them in the Control Center. */
 export const SETTING_DEFAULTS: Record<string, string> = {
+  'contact.companyName': 'سند',
+  'contact.whatsapp': '966531275990',
+  'contact.privacyEmail': 'snad.ai.app@gmail.com',
+  'contact.mailDays': '180',
   'contact.email': 'snad.ai.app@gmail.com',
   'email.senderName': 'SNAD Website',
   'email.replyTo': 'snad.ai.app@gmail.com',
@@ -74,6 +88,22 @@ export async function saveSettingsGroup(
   values: Record<string, string>,
   actor?: { id: string; name: string } | null,
 ): Promise<void> {
+  if (group === 'contact') {
+    await requirePermission('admin.platform');
+    const checks: Record<string, RegExp> = {
+      registration: /^[0-9]{10}$/, taxStatus: /^(registered|unregistered)$/,
+      vatNumber: /^3[0-9]{13}3$/, whatsapp: /^\+?[1-9][0-9]{7,14}$/,
+      mailDays: /^[1-9][0-9]{0,4}$/, rfqDays: /^[1-9][0-9]{0,4}$/,
+      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, privacyEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+    };
+    for (const [field, pattern] of Object.entries(checks)) {
+      const value = values['contact.' + field];
+      if (value && !pattern.test(value)) throw new Error('INVALID_CONTACT_FIELD');
+    }
+    const merged = { ...await getSettingsGroup(group), ...values };
+    if ((merged['contact.taxStatus'] === 'registered' && !merged['contact.vatNumber']) ||
+        (merged['contact.taxStatus'] === 'unregistered' && merged['contact.vatNumber'])) throw new Error('INVALID_TAX_STATUS');
+  }
   const defs = SETTING_GROUPS[group];
   const allowed = new Set(defs.map((d) => d.key));
   const before = await getSettingsGroup(group);
