@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "supportedProviders": [
+    "sqlite",
+    "postgresql"
+  ],
+  "allowedTransitions": {
+    "sqlite": ["sqlite", "postgresql"],
+    "postgresql": ["postgresql"]
+  }
+}
