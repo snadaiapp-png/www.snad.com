@@ -1,3 +1,7 @@
+import { cookies } from 'next/headers';
+import { CatalogProvider, Finder, Shelf } from '@/components/finder';
+import { decode, key, sections } from '@/lib/experience';
+import Image from 'next/image';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getDict } from '@/lib/locale-server';
@@ -16,21 +20,6 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 export const metadata: Metadata = {
   alternates: { canonical: '/' },
 };
-
-const MODULES = [
-  { icon: 'M12 21c-4 0-7-3-7-7 0-6 3-9 7-9s7 3 7 9c0 4-3 7-7 7z', k: 'tickets' },
-  { icon: 'M13 3L4 14h6l-1 7 9-11h-6z', k: 'leads' },
-  { icon: 'M3 17l6-6 4 4 8-8', k: 'opportunities' },
-  { icon: 'M6 2h9l4 4v16H6zM9 9h7M9 13h7', k: 'quotations' },
-  { icon: 'M4 6h16M4 12h16M4 18h10', k: 'orders' },
-  { icon: 'M5 3h14v18l-3-2-3 2-3-2-3 2zM9 8h6', k: 'invoices' },
-  { icon: 'M4 4h16v6H4zM4 14h16v6H4z', k: 'products' },
-  { icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M12 8a4 4 0 100 8', k: 'ai' },
-  { icon: 'M3 8l4-5h10l4 5M5 12v8h14v-8', k: 'marketplace' },
-];
-
-const FLOW = ['flow1', 'flow2', 'flow3', 'flow4', 'flow5', 'flow6', 'flow7'];
-const WHY = ['why1', 'why2', 'why3', 'why4'];
 
 const SOCIAL_ICONS: Record<string, string> = {
   instagram: 'M16 3H8a5 5 0 00-5 5v8a5 5 0 005 5h8a5 5 0 005-5V8a5 5 0 00-5-5zm-4 5.5A3.5 3.5 0 1112 15.5 3.5 3.5 0 0112 8.5zM17.2 6.8a.9.9 0 11-.9-.9.9.9 0 01.9.9z',
@@ -68,8 +57,14 @@ export default async function LandingPage() {
     companyName: settings['contact.companyName'] || '',
   };
 
+  const cfg=decode(settings[key]);
+  const w=rtl?cfg.ar:cfg.en;
+  const t=(ar:string,en:string)=>rtl?ar:en;
+  const wa=contact.whatsapp.replace(/[^0-9]/g,'');
+  const nav=[['/solutions',w[10]],['/ai-employees',w[11]],['/pricing',w[12]],['/contact',w[16]]];
+  const quote=t('اطلب عرض سعر','Request a quote');
   return (
-    <div className="min-h-screen bg-ink-50">
+    <div className="sn-home" data-font={cfg.font} data-space={cfg.spacing}>
       {/* V4.1 §3 — SEO JSON-LD: Organization + WebSite */}
       <JsonLd
         data={[
@@ -77,212 +72,74 @@ export default async function LandingPage() {
           webSiteLd(orgNameAr, SITE_URL),
         ]}
       />
-      {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-ink-100 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <div className="flex items-center gap-2.5">
-            <BrandLogo height={40} priority src={branding['branding.logo.main']} />
-            <span>
-              <span className="block text-lg font-black leading-none text-ink-900">{d.common.appName}</span>
-              <span className="block text-[10px] font-bold uppercase tracking-widest text-sanad-600">SNAD</span>
-            </span>
-          </div>
-          <nav className="hidden items-center gap-6 text-sm font-bold text-ink-700 md:flex" aria-label="Main">
-            <a href="#modules" className="hover:text-sanad-600">{d.landing.featuresTitle}</a>
-            <a href="#flow" className="hover:text-sanad-600">{d.landing.flowTitle.split('—')[0].trim()}</a>
-            <a href="#pricing" className="hover:text-sanad-600">{d.landing.pricingTitle}</a>
-          </nav>
-          <div className="flex items-center gap-2">
-            <LocaleSwitcherClient locale={locale as 'ar' | 'en'} className="chip" />
-            <Link href="/login" className="btn-ghost btn-sm">{d.auth.goToLogin}</Link>
-            <Link href="/store" className="btn-primary btn-sm">{d.nav.store}</Link>
-          </div>
+
+      <a className="sr-only focus:not-sr-only" href="#main">{t('انتقل للمحتوى','Skip to content')}</a>
+      <header className="sn-bar">
+        <div className="sn-wrap">
+          <Link href="/" aria-label={t('سند','SNAD')}><BrandLogo height={40} priority src={branding['branding.logo.main']} /></Link>
+          <nav>{nav.map(([href,label])=><Link key={href} href={href}>{label}</Link>)}</nav>
+          <div><LocaleSwitcherClient locale={locale as 'ar'|'en'} className="chip" />
+            <Link href="/login">{d.auth.goToLogin}</Link>
+            <Link className="btn-primary" href="/register">{d.auth.goToRegister}</Link></div>
         </div>
       </header>
-
-      {/* V4.1 fix — a11y: main landmark for the landing page */}
-      <main>
-      {/* Hero */}
-      <section className="relative overflow-hidden bg-ink-900 text-white">
-        <div className="pointer-events-none absolute inset-0 opacity-40" aria-hidden
-             style={{ background: 'radial-gradient(600px 300px at 80% 20%, rgba(43,138,117,.55), transparent), radial-gradient(500px 260px at 15% 80%, rgba(201,162,39,.25), transparent)' }} />
-        <div className="relative mx-auto grid max-w-6xl gap-10 px-4 py-20 md:grid-cols-2 md:items-center">
-          <div>
-            <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold text-sanad-200">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-sanad-300" aria-hidden />
-              {d.landing.badge}
-            </p>
-            <h1 className="text-4xl font-black leading-tight md:text-5xl">{d.landing.heroTitle}</h1>
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-white/75">{d.landing.heroSub}</p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/register" className="btn-primary btn-lg">{d.landing.heroCta}</Link>
-              <a href="#flow" className="btn btn-lg border border-white/25 text-white hover:bg-white/10">{d.landing.heroSecondary}</a>
-            </div>
-            <dl className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {[['30+', d.landing.stat1], ['2', d.landing.stat2], ['24/7', d.landing.stat3], ['99.9%', d.landing.stat4]].map(([v, l]) => (
-                <div key={l} className="rounded-xl border border-white/10 bg-white/5 px-3 py-3">
-                  <dt className="num text-2xl font-black text-sanad-200">{v}</dt>
-                  <dd className="mt-0.5 text-[11px] font-bold text-white/60">{l}</dd>
-                </div>
-              ))}
-            </dl>
+      <CatalogProvider slug={(await cookies()).get('sanad_demo_slug')?.value}>
+      <main id="main">
+        <div className="sn-hero"><div className="sn-wrap">
+          <div className="sn-intro">
+            <h1><span>{t('سند للتجارة الذكية','SNAD Intelligent Commerce')}</span>{w[0]}</h1>
+            <p>{w[1]}</p>
+            <div>{cfg.targets.map((href,i)=><Link key={i} className={i?'btn':'btn-primary'} href={href}>{w[2+i]}</Link>)}</div>
+            {cfg.image&&<Image unoptimized src={'/api/v1/media/'+cfg.image+'/raw'} alt="" width={460} height={145} className="mt-5 rounded-xl object-cover max-h-36"/>}
           </div>
-          {/* Dashboard preview mock panel (visual only, clearly decorative) */}
-          <div className="rounded-2xl border border-white/15 bg-white/5 p-4 shadow-2xl" aria-hidden>
-            <div className="rounded-xl bg-white p-4 text-ink-800">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-black text-ink-900">{d.dashboard.title} — SNAD</p>
-                <span className="badge-green">LIVE</span>
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                {[['+34%', rtl ? 'الطلبات' : 'Orders'], ['98%', rtl ? 'الرضا' : 'CSAT'], ['15m', rtl ? 'زمن الرد' : 'Response']].map(([v, l]) => (
-                  <div key={l} className="rounded-lg bg-ink-50 py-2.5">
-                    <p className="num text-lg font-black text-sanad-700">{v}</p>
-                    <p className="text-[10px] font-bold text-ink-700">{l}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-3 flex h-24 items-end gap-1.5 rounded-lg bg-ink-50 p-2">
-                {[40, 55, 35, 70, 60, 85, 75, 92, 65, 80, 95, 88].map((h, i) => (
-                  <div key={i} className="flex-1 rounded-sm bg-sanad-500/80" style={{ height: `${h}%` }} />
-                ))}
-              </div>
-              <div className="mt-3 space-y-1.5">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="flex items-center gap-2 rounded-lg border border-ink-100 px-2.5 py-1.5">
-                    <span className="h-2 w-2 rounded-full bg-sanad-500" />
-                    <span className="h-2 flex-1 rounded bg-ink-100" />
-                    <span className="h-2 w-8 rounded bg-ink-100" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 7-stage flow */}
-      <section id="flow" className="mx-auto max-w-6xl px-4 py-16">
-        <h2 className="text-center text-3xl font-black text-ink-900">{d.landing.flowTitle}</h2>
-        <p className="mx-auto mt-3 max-w-2xl text-center text-sm text-ink-700">{d.landing.flowSub}</p>
-        <ol className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {FLOW.map((f, i) => (
-            <li key={f} className="card-p relative">
-              <span className="num absolute -top-3 end-4 flex h-8 w-8 items-center justify-center rounded-full bg-gold-500 text-sm font-black text-white" aria-hidden>{i + 1}</span>
-              <h3 className="font-extrabold text-ink-900">{(d.landing as unknown as Record<string, string>)[f]}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-ink-700">{(d.landing as unknown as Record<string, string>)[f + 'd']}</p>
-            </li>
-          ))}
-          <li className="flex flex-col items-start justify-center rounded-xl border-2 border-dashed border-sanad-300 bg-sanad-50/50 p-5">
-            <p className="text-sm font-black text-sanad-700">{rtl ? 'دورة مغلقة تعيد نفسها' : 'A closed loop that repeats'}</p>
-            <p className="mt-1 text-xs text-ink-700">{rtl ? 'كل عميل محتفظ به يعود للاستقطاب بإحالات ومراجعات.' : 'Every retained customer feeds acquisition back with referrals.'}</p>
-          </li>
-        </ol>
-      </section>
-
-      {/* Modules */}
-      <section id="modules" className="bg-white py-16">
-        <div className="mx-auto max-w-6xl px-4">
-          <h2 className="text-center text-3xl font-black text-ink-900">{d.landing.featuresTitle}</h2>
-          <p className="mx-auto mt-3 max-w-xl text-center text-sm text-ink-700">{d.landing.featuresSub}</p>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {MODULES.map((m) => (
-              <div key={m.k} className="card-p flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sanad-50 text-sanad-600">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden><path d={m.icon} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                </span>
-                <div>
-                  <h3 className="font-extrabold text-ink-900">{(d.landing as unknown as Record<string, string>)[`flow${MODULES.indexOf(m) + 1}`]}</h3>
-                  <p className="mt-1 text-sm text-ink-700">{(d.landing as unknown as Record<string, string>)[`flow${MODULES.indexOf(m) + 1}d`]}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Why SNAD */}
-      <section className="mx-auto max-w-6xl px-4 py-16">
-        <h2 className="text-center text-3xl font-black text-ink-900">{d.landing.whyTitle}</h2>
-        <p className="mx-auto mt-3 max-w-xl text-center text-sm text-ink-700">{d.landing.whySub}</p>
-        <div className="mt-10 grid gap-4 md:grid-cols-2">
-          {WHY.map((w) => (
-            <div key={w} className="card-p">
-              <h3 className="flex items-center gap-2 font-extrabold text-ink-900">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden className="text-gold-500"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z" stroke="currentColor" strokeWidth="1.6"/><path d="M9 12l2 2 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
-                {(d.landing as unknown as Record<string, string>)[w]}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-ink-700">{(d.landing as unknown as Record<string, string>)[w + 'd']}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Pricing — published plans from the database (single source of truth) */}
-      <section id="pricing" className="bg-ink-900 py-16 text-white">
-        <div className="mx-auto max-w-6xl px-4">
-          <h2 className="text-center text-3xl font-black">{d.landing.pricingTitle}</h2>
-          <p className="mx-auto mt-3 max-w-xl text-center text-sm text-white/70">{d.landing.pricingSub}</p>
-          {!plans.length && <p className="mt-5 text-center"><Link className="underline" href="/contact">{rtl ? 'اطلب عرض سعر' : 'Request pricing'}</Link></p>}
-          <div className="mt-10 grid gap-5 md:grid-cols-3">
-            {plans.map((p) => (
-              <div key={p.key} className={`rounded-2xl border p-6 ${p.featured ? 'border-gold-500 bg-white/10 shadow-2xl' : 'border-white/15 bg-white/5'}`}>
-                {(rtl ? p.badgeAr : p.badgeEn) ? <span className="badge-gold mb-3">★ {rtl ? p.badgeAr : p.badgeEn}</span> : null}
-                <h3 className="text-lg font-black">{rtl ? p.nameAr : p.nameEn}</h3>
-                <p className="mt-3"><span className="num text-4xl font-black">{num(p.finalPrice, locale)}</span> <span className="text-sm text-white/60">{p.currency} / {p.period === 'MONTHLY' ? d.landing.perMonth : ['YEARLY', 'ANNUAL'].includes(p.period) ? (rtl ? 'سنة' : 'year') : p.period}</span></p>
-                <p className="mt-2 text-sm">{rtl ? 'السعر الأساسي قبل ضريبة القيمة المضافة. اطلب الإجمالي قبل الاتفاق.' : 'Base price excluding VAT. Request the total before agreeing.'}</p>
-                <ul className="mt-5 space-y-2.5 text-sm text-white/80">
-                  {(rtl ? p.featuresAr : p.featuresEn).map((f) => (
-                    <li key={f} className="flex items-start gap-2">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden className="mt-0.5 shrink-0 text-sanad-300"><path d="M5 13l4 4L19 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-                <Link href="/register" className={`mt-6 w-full ${p.featured ? 'btn-primary' : 'btn border border-white/25 text-white hover:bg-white/10'}`}>{d.landing.heroCta}</Link>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Contact — every message lands in the platform inbox + admin mailbox */}
-      <section id="contact" className="bg-white py-16">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 md:grid-cols-5">
-          <div className="md:col-span-2">
-            <h2 className="text-3xl font-black text-ink-900">{d.landing.contactTitle}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-ink-700">{d.landing.contactSub}</p>
-            <a
-              href={`mailto:${contact.email}`}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl border border-sanad-200 bg-sanad-50 px-4 py-3 text-sm font-black text-sanad-700 hover:bg-sanad-100"
-              dir="ltr"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden><path d="M4 6h16v12H4zM4 7l8 6 8-6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              {contact.email}
-            </a>
-            {contact.phone ? <p className="mt-3 text-sm font-bold text-ink-700" dir="ltr">{contact.phone}</p> : null}
-            {contact.address ? <p className="mt-1 text-sm text-ink-700">{contact.address}</p> : null}
-            {contact.workingHours ? <p className="mt-1 text-xs text-ink-700">{contact.workingHours}</p> : null}
-            <p className="tiny-note mt-3">{d.common.paymentsOff} · {d.common.govHold}</p>
-          </div>
-          <div className="md:col-span-3">
-            <ContactForm rtl={rtl} />
-          </div>
-        </div>
-      </section>
-
-      {/* CTA */}
-      <section className="mx-auto max-w-6xl px-4 py-16 text-center">
-        <h2 className="text-3xl font-black text-ink-900">{d.landing.ctaTitle}</h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm text-ink-700">{d.landing.ctaSub}</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <Link href="/register" className="btn-primary btn-lg">{d.auth.goToRegister}</Link>
-          <Link href="/store" className="btn-ghost btn-lg">{d.nav.store}</Link>
-        </div>
-      </section>
-
+          <Finder ar={rtl} config={cfg}/>
+        </div></div>
+        {cfg.order.filter(id=>!cfg.hidden.includes(id)).map(id=>{
+          const title=w[8+sections.indexOf(id)];
+          if(id==='offers'||id==='store')return <Shelf key={id} ar={rtl} title={title} offers={id==='offers'}/>;
+          if(id==='pricing'&&!plans.length)return null;
+          const guide=id==='ai'?'/ai-employees':'/solutions';
+          return <section className="sn-section" key={id} id={id}>
+            <h2>{title}</h2>
+            {(id==='solutions'||id==='ai')&&<div className="sn-grid" id={id==='solutions'?'modules':undefined}>
+              {(id==='ai'?[
+                [t('المبيعات','Sales'),t('رتّب استفسارات العملاء وحدّد من يحتاج متابعة.','Sort enquiries and see who needs a follow-up.')],
+                [t('خدمة العملاء','Customer service'),t('جهّز ردودًا للأسئلة المتكررة.','Draft replies to common questions.')],
+                [t('التقارير','Reports'),t('لخّص حركة المبيعات لفريقك.','Summarise sales for your team.')]
+              ]:[
+                [t('التجزئة','Retail'),t('تابع المبيعات والمخزون بين الفروع.','Track sales and stock across locations.')],
+                [t('المطاعم','Restaurants'),t('اربط الطلبات بحركة الأصناف.','Connect orders to ingredient usage.')],
+                [t('الخدمات','Services'),t('نظّم عروض الأسعار ومواعيد المتابعة.','Organise quotes and follow-ups.')]
+              ]).map(([name,desc])=><article key={name} className="sn-tile"><h3>{name}</h3><p>{desc}</p><Link href={guide}>{t('استكشف الخيارات','Explore options')}</Link></article>)}
+            </div>}
+            {id==='pricing'&&<div className="sn-grid">{plans.map(p=><article key={p.key} className="sn-tile" data-featured={p.featured}>
+              <h3>{t(p.nameAr,p.nameEn)}</h3>
+              <p><strong className="text-3xl">{num(p.finalPrice,locale)}</strong> <bdi>{p.currency}</bdi> / {p.period==='MONTHLY'?d.landing.perMonth:['ANNUAL','YEARLY'].includes(p.period)?t('سنة','year'):p.period}</p>
+              <small>{t('السعر لا يشمل ضريبة القيمة المضافة','Price excludes VAT')}</small>
+              <ul>{(rtl?p.featuresAr:p.featuresEn).map(f=><li key={f}>{f}</li>)}</ul>
+              <Link href="/contact">{quote}</Link></article>)}</div>}
+            {(id==='flow'||id==='why')&&<ol className="sn-grid">{(id==='flow'?
+              [t('حدّد احتياجك','Tell us your goal'),t('قارن الحلول','Compare options'),quote]:
+              [t('توصيات بحسب إجاباتك','Suggestions based on your answers'),t('مقارنة في مكان واحد','Side-by-side comparison'),t('طلب عرض بدون دفع','No payment to request a quote')]
+            ).map((line,i)=><li className="sn-tile" key={line}><small>0{i+1}</small><h3>{line}</h3></li>)}</ol>}
+            {id==='faq'&&<>
+              <details><summary>{t('كيف أختار الحل المناسب؟','How do I choose?')}</summary><p>{t('جاوب على أربعة أسئلة وشوف الخيارات المناسبة لنشاطك.','Answer four questions to explore suitable options.')}</p><a href="#finder" className="link">{w[4]}</a></details>
+              <details><summary>{t('هل أدفع عند طلب العرض؟','Do I pay when requesting a quote?')}</summary><p>{t('لا، ترسل طلبك وتحصل على رقم للمتابعة.','No. Submit your request and keep your reference number.')}</p></details>
+              <Link className="link" href="/faq">{t('كل الأسئلة','All FAQs')}</Link></>}
+            {id==='contact'&&<div className="grid gap-6 md:grid-cols-2"><div>
+              <a dir="ltr" className="link block" href={'mailto:'+contact.email}>{contact.email}</a>
+              {contact.phone&&<a dir="ltr" className="link block" href={'tel:'+contact.phone}>{contact.phone}</a>}
+              {contact.address&&<p>{contact.address}</p>}{contact.workingHours&&<p>{contact.workingHours}</p>}
+              {/^[1-9][0-9]{7,14}$/.test(wa)&&wa!=='966500000000'&&<a className="btn-primary mt-5" href={'https://wa.me/'+wa}>{t('كلّمنا على واتساب','Chat on WhatsApp')}</a>}
+            </div><ContactForm rtl={rtl}/></div>}
+          </section>;
+        })}
       </main>
-
+      </CatalogProvider>
+      <nav className="sn-mobile" aria-label={t('اختصارات','Shortcuts')}>
+        <a href="#main">{t('الرئيسية','Home')}</a><Link href="/store">{t('المتجر','Store')}</Link>
+        <a href="#finder">{t('ساعدني أختار','Guide me')}</a><Link href="/contact">{t('تواصل','Contact')}</Link>
+      </nav>
       <nav aria-label={rtl ? 'دليل سند' : 'SNAD guide'} className="mx-auto flex max-w-6xl flex-wrap justify-center gap-x-6 px-4 pb-8">
         {[
           ['/pricing', 'الباقات والأسعار', 'Plans and pricing'],
