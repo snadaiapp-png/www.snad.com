@@ -187,6 +187,33 @@ jobs:
       - name: Apply migrations (PostgreSQL 17)
         run: npx prisma migrate deploy
 
+      - name: Verify recovery on disposable PostgreSQL only
+        run: |
+          export PGPASSWORD=postgres
+          psql -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci -v ON_ERROR_STOP=1 -f scripts/order21-recovery.sql
+          psql -h 127.0.0.1 -p 5432 -U postgres -d sanad_ci -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          INSERT INTO public."User"(id,email,"passwordHash",name) VALUES ('test21','test21@example.invalid','fixture','test21');
+          INSERT INTO public."Session"(id,"userId","expiresAt") VALUES ('fixture21','test21',now()+interval '1 hour');
+          SET LOCAL ROLE sanad_authenticator;
+          DO $test$
+          DECLARE addr text := 'test21@example.invalid'; h text := 'scrypt:'||repeat('a',32)||':'||repeat('b',128);
+          BEGIN
+            IF sanad_recovery.issue(addr,repeat('a',64)) IS DISTINCT FROM addr THEN RAISE EXCEPTION 'issue'; END IF;
+            IF sanad_recovery.issue(addr,repeat('b',64)) IS NOT NULL THEN RAISE EXCEPTION 'cooldown'; END IF;
+            IF sanad_recovery.consume(addr,repeat('b',64),h) THEN RAISE EXCEPTION 'wrong code'; END IF;
+            IF NOT sanad_recovery.consume(addr,repeat('a',64),h) THEN RAISE EXCEPTION 'reset'; END IF;
+            IF sanad_recovery.consume(addr,repeat('a',64),h) THEN RAISE EXCEPTION 'replay'; END IF;
+          END $test$;
+          RESET ROLE;
+          DO $test$ BEGIN
+            IF EXISTS (SELECT 1 FROM public."Session" WHERE "userId"='test21') THEN RAISE EXCEPTION 'session retained'; END IF;
+            IF NOT EXISTS (SELECT 1 FROM public."User" WHERE id='test21' AND "passwordHash" LIKE 'scrypt:%') THEN RAISE EXCEPTION 'password not changed'; END IF;
+            IF has_function_privilege('sanad_app','sanad_recovery.consume(text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'incorrect grant'; END IF;
+          END $test$;
+          ROLLBACK;
+          SQL
+
       # ORDER 15 §9 — migration privilege closure sequence, fail-closed:
       # temporary revocation → independent verification → NumberMigrationGate
       # CLOSED → runtime protection proofs. Any failure fails the CI gate

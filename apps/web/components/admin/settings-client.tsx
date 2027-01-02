@@ -24,8 +24,8 @@ export default function SettingsClient({ d, locale, group }: { d: Dict; locale: 
   const [showVersions, setShowVersions] = useState(false);
   const [versions, setVersions] = useState<VersionRow[]>([]);
 
-  const title = group === 'branding' ? ac.brandingTitle : group === 'contact' ? ac.contactSettingsTitle : ac.seoTitle;
-  const sub = group === 'branding' ? ac.brandingSub : group === 'contact' ? ac.contactSettingsSub : ac.seoGlobal;
+  const title = group === 'branding' ? ac.brandingTitle : group === 'contact' ? (rtl ? 'بيانات المنشأة والسياسات' : 'Business details and policies') : ac.seoTitle;
+  const sub = group === 'branding' ? ac.brandingSub : group === 'contact' ? (rtl ? 'بيانات التواصل عامة. مسودات السياسات ومدد الحفظ للتوثيق فقط ولا تشغّل الحذف التلقائي.' : 'Contact details are public. Drafts and retention periods are internal and do not schedule deletion.') : ac.seoGlobal;
 
   const load = useCallback(async () => {
     setError(null); setLoading(true);
@@ -40,6 +40,14 @@ export default function SettingsClient({ d, locale, group }: { d: Dict; locale: 
   useEffect(() => { load(); }, [load]);
 
   async function save() {
+    if (group === 'contact') {
+      const vat = values['contact.vatNumber'];
+      const status = values['contact.taxStatus'];
+      if ((status === 'registered' && !vat) || (status === 'unregistered' && vat)) {
+        toast(rtl ? 'راجع حالة التسجيل والرقم الضريبي.' : 'Check registration and VAT number.', 'err');
+        return;
+      }
+    }
     setBusy(true);
     try {
       await apiFetch('/api/v1/admin/settings', { method: 'PUT', body: JSON.stringify({ group, values }) });
@@ -81,7 +89,7 @@ export default function SettingsClient({ d, locale, group }: { d: Dict; locale: 
         </div>
         <div className="flex gap-2">
           <button className="btn-ghost" onClick={openVersions}>{ac.versions}</button>
-          <button className="btn-primary" disabled={busy || loading} onClick={save}>{d.common.save}</button>
+          <button type="submit" form="site-settings" className="btn-primary" disabled={busy || loading || !!error}>{d.common.save}</button>
         </div>
       </div>
 
@@ -89,10 +97,10 @@ export default function SettingsClient({ d, locale, group }: { d: Dict; locale: 
         : loading ? <div className="card"><TableSkeleton rows={6} cols={3} /></div>
         : (
           <div className="card">
-            <div className="grid gap-5 px-5 py-5 md:grid-cols-2">
+            <form id="site-settings" onSubmit={e => { e.preventDefault(); void save(); }} className="grid gap-5 px-5 py-5 md:grid-cols-2">
               {defs.map((def) => (
                 <div key={def.key}>
-                  <p className="label">{rtl ? def.labelAr : def.labelEn}</p>
+                  <label htmlFor={def.key} className="label">{rtl ? def.labelAr : def.labelEn}</label>
                   {def.type === 'media' ? (
                     <div className="flex items-center gap-3">
                       {values[def.key] ? (
@@ -105,19 +113,30 @@ export default function SettingsClient({ d, locale, group }: { d: Dict; locale: 
                         <button className="btn-ghost btn-sm" onClick={() => setPickerKey(def.key)}>{ac.selectImage}</button>
                       )}
                     </div>
+                  ) : def.key.endsWith('Draft') ? (
+                    <textarea id={def.key} className="input min-h-32" rows={5} maxLength={5000} value={values[def.key] ?? ''}
+                      onChange={e => setValues({ ...values, [def.key]: e.target.value })} />
+                  ) : def.key === 'contact.taxStatus' ? (
+                    <select id={def.key} className="input" value={values[def.key] ?? ''} onChange={e => setValues({ ...values, [def.key]: e.target.value })}>
+                      <option value="">{rtl ? 'لم يحدد بعد' : 'Unconfirmed'}</option>
+                      <option value="registered">{rtl ? 'مسجل' : 'Registered'}</option>
+                      <option value="unregistered">{rtl ? 'غير مسجل' : 'Not registered'}</option>
+                    </select>
                   ) : (
-                    <input
+                    <input id={def.key}
+                      pattern={def.key.endsWith('Days') ? '[1-9][0-9]{0,4}' : def.key === 'contact.registration' ? '[0-9]{10}' : def.key === 'contact.vatNumber' ? '3[0-9]{13}3' : def.key === 'contact.whatsapp' ? '[+]?[1-9][0-9]{7,14}' : undefined}
+                      maxLength={5000}
                       className="input"
                       value={values[def.key] ?? ''}
                       onChange={(e) => setValues({ ...values, [def.key]: e.target.value })}
                       dir={def.key.includes('email') || def.key.includes('Url') || def.key.includes('url') || def.key.includes('phone') || def.key.includes('whatsapp') ? 'ltr' : undefined}
-                      type={def.key.includes('mapUrl') || def.key.includes('Url') ? 'url' : 'text'}
+                      type={def.key.toLowerCase().endsWith('email') ? 'email' : def.key.includes('mapUrl') || def.key.includes('Url') ? 'url' : 'text'}
                     />
                   )}
                   {def.key === 'contact.email' ? <p className="tiny-note mt-1">{ac.contactEmailNote}</p> : null}
                 </div>
               ))}
-            </div>
+            </form>
             {group === 'branding' ? <p className="tiny-note border-t border-ink-100 px-5 py-3">{ac.faviconNote}</p> : null}
           </div>
         )}
