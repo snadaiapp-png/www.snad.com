@@ -1,3 +1,4 @@
+import { getSettingsGroup } from '@/lib/site-settings';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getLocale } from '@/lib/locale-server';
@@ -33,6 +34,10 @@ export default async function Guide(props: Props) {
   const { guide, locale, ar, title } = await readPage(props);
   const t = (a: string, e: string) => ar ? a : e;
   const result = guide === 'pricing' ? await getPublishedPlans() : null;
+  const contact: Record<string, string> = guide === 'contact' ? await getSettingsGroup('contact') : {};
+  const email = contact['contact.email'];
+  const privacy = contact['contact.privacyEmail'] || email;
+  const wa = contact['contact.whatsapp']?.replace(/^\+/, '');
   const plans = result?.source === 'DB' ? result.plans : [];
   const faq = [
     [t('كيف أطلب عرض سعر؟', 'How do I request a quote?'),
@@ -41,6 +46,8 @@ export default async function Guide(props: Props) {
      t('طلب العرض لا يتطلب دفعًا. راجع نطاق الخدمة والسعر والضريبة ومدة العرض قبل اتخاذ قرار الشراء.', 'No payment is required. Check the scope, price, tax and validity period before deciding.')],
     [t('كيف أتابع طلبي؟', 'How do I follow up?'),
      t('اكتب رقم طلبك في موضوع رسالة التواصل. لا ترفق كلمات مرور أو بيانات دفع.', 'Include your reference in the contact subject. Leave out passwords and payment details.')],
+    [t('كيف أعدّل طلب العرض أو ألغيه؟', 'How can I change or cancel a quote request?'),
+     t('أرسل رقم الطلب والتعديل المطلوب عبر صفحة التواصل. طلب العرض لا ينشئ شراءً ولا يخصم أي مبلغ.', 'Send the reference and your requested change through Contact us. Requesting a quote does not place an order or charge you.')],
   ];
   const needs = [
     ['تخطيط موارد المنشأة', 'ERP'], ['إدارة العملاء', 'CRM'],
@@ -87,6 +94,14 @@ export default async function Guide(props: Props) {
           {guide === 'contact' && (
             <div className="mx-auto max-w-2xl rounded-2xl bg-white p-6 shadow-sm">
               <p className="mb-5">{t('اذكر ما تحتاجه ورقم طلبك إن وجد. لا ترسل كلمات مرور أو بيانات بنكية.', 'Describe your request and include a reference if available. Do not send passwords or banking details.')}</p>
+              <address className="mb-5 flex flex-wrap gap-4 not-italic">
+                <span>{[contact['contact.companyName'], contact['contact.address']].filter(Boolean).join(' · ')}</span>
+                <a className="underline" href={`mailto:${email}`}><bdi>{email}</bdi></a>
+                <a className="underline" href={`mailto:${privacy}`}>{t('طلبات الخصوصية', 'Privacy inquiries')}</a>
+                {wa && wa !== '966500000000' && /^[1-9][0-9]{7,14}$/.test(wa) && (
+                  <a className="underline" href={`https://wa.me/${wa}`}>{t('واتساب سند', 'SNAD on WhatsApp')} <bdi dir="ltr">+{wa}</bdi></a>
+                )}
+              </address>
               <ContactForm rtl={ar} />
             </div>
           )}
@@ -106,6 +121,7 @@ export default async function Guide(props: Props) {
                     <bdi>{p.finalPrice.toLocaleString(locale)} {p.currency}</bdi>
                     {' / '}{p.period === 'MONTHLY' ? t('شهر', 'month') : ['YEARLY', 'ANNUAL'].includes(p.period) ? t('سنة', 'year') : p.period}
                   </p>
+                  <p className="mb-3">{t('السعر الأساسي قبل ضريبة القيمة المضافة. اطلب الإجمالي قبل الاتفاق.', 'Base price excluding VAT. Request the total before agreeing.')}</p>
                   <ul className="list-inside list-disc">{(ar ? p.featuresAr : p.featuresEn).map(f => <li key={f}>{f}</li>)}</ul>
                 </article>
               ))}
