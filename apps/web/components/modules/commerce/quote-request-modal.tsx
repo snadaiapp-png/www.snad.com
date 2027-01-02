@@ -74,7 +74,12 @@ export default function QuoteRequestModal({ slug, source, items, title, rtl, onC
               </select>
               <textarea className="input sm:col-span-2" rows={3} maxLength={500} placeholder={rtl ? 'ملاحظات — الكمية، موعد مناسب للتواصل، متطلبات إضافية…' : 'Notes — quantity, preferred contact time, extra requirements…'} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} aria-label={rtl ? 'ملاحظات' : 'Notes'} />
             </div>
-            <p className="tiny-note mt-2">{rtl ? 'نستخدم بياناتك لإعداد عرض السعر فقط.' : 'Your data is used to prepare the quotation only.'}</p>
+            <p className="tiny-note mt-2">
+              {rtl
+                ? 'أدخل الاسم والبريد أو الجوال. يسجّل سند الطلب وحدث الإرسال وينبّه الفريق لإعداد العرض ومتابعته. لا ترسل بيانات دفع. للتواصل بشأن بياناتك '
+                : 'Enter your name and either email or phone. SNAD records the request and submission event and alerts staff to prepare and follow up on your quote. Do not send payment details. For privacy inquiries, see '}
+              <a className="underline" dir="ltr" href="/contact" target="_blank" rel="noopener noreferrer">{rtl ? 'صفحة التواصل' : 'Contact us'}</a>
+            </p>
             <button className="btn-primary mt-3 w-full" onClick={submit} disabled={busy}>
               {busy ? (rtl ? 'جارٍ الإرسال…' : 'Sending…') : (rtl ? 'إرسال الطلب' : 'Send request')}
             </button>
