@@ -423,5 +423,6 @@ jobs:
         run: |
           export DATABASE_URL="$APP_DATABASE_URL"
           export DIRECT_URL="$APP_DATABASE_URL"
-          # One shared server across both browser projects, including login bursts.
-          npm run test:e2e -- --retries=0 --workers=2
+          # Keep the existing offline fixture suite and exercise the deployed default on a fresh server.
+          SANAD_OFFLINE_SANDBOX=1 npm run test:e2e -- --retries=0 --workers=2
+          SANAD_OFFLINE_SANDBOX=0 npm run test:e2e -- order20-rfq.spec.ts --retries=0 --workers=1

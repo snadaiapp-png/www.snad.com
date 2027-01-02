@@ -1,3 +1,4 @@
+import { quotesOnly } from '@/lib/commerce/store-mode';
 import { NextRequest } from 'next/server';
 import { prisma, withRequestScope } from '@/lib/db';
 import { storeTenantBySlug } from '@/lib/auth/session';
@@ -85,9 +86,9 @@ async function GET_impl(req: NextRequest, { params }: { params: Promise<{ slug: 
         seo: { title: product.seoTitle ?? product.nameAr, description: product.seoDescription ?? product.shortDescAr },
       },
       related: related.map((r) => ({ card: r.card, reason: r.reason })),
-      paymentsMode: settings.paymentsMode,
+      paymentsMode: quotesOnly() ? 'OFF' : settings.paymentsMode,
       rfqEnabled: settings.rfqEnabled,
-      paymentMethods: (settings.paymentMethods ?? []).map((m) => ({ id: m.id, nameAr: m.nameAr, nameEn: m.nameEn, status: m.status, kind: m.kind })),
+      paymentMethods: quotesOnly() ? [] : (settings.paymentMethods ?? []).map((m) => ({ id: m.id, nameAr: m.nameAr, nameEn: m.nameEn, status: m.status, kind: m.kind })),
     });
   } catch (e) {
     return handleApiError(e);
