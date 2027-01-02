@@ -230,6 +230,7 @@ export default async function LandingPage() {
                 {(rtl ? p.badgeAr : p.badgeEn) ? <span className="badge-gold mb-3">★ {rtl ? p.badgeAr : p.badgeEn}</span> : null}
                 <h3 className="text-lg font-black">{rtl ? p.nameAr : p.nameEn}</h3>
                 <p className="mt-3"><span className="num text-4xl font-black">{num(p.finalPrice, locale)}</span> <span className="text-sm text-white/60">{p.currency} / {p.period === 'MONTHLY' ? d.landing.perMonth : ['YEARLY', 'ANNUAL'].includes(p.period) ? (rtl ? 'سنة' : 'year') : p.period}</span></p>
+                <p className="mt-2 text-sm">{rtl ? 'السعر الأساسي قبل ضريبة القيمة المضافة. اطلب الإجمالي قبل الاتفاق.' : 'Base price excluding VAT. Request the total before agreeing.'}</p>
                 <ul className="mt-5 space-y-2.5 text-sm text-white/80">
                   {(rtl ? p.featuresAr : p.featuresEn).map((f) => (
                     <li key={f} className="flex items-start gap-2">
